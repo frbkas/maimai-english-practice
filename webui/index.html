@@ -408,16 +408,19 @@ html.dark .english-page {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ep-empty-guide {
-  padding: .9rem 1rem;
-  border-radius: var(--ep-radius-sm);
-  border: 1px dashed var(--ep-border);
-  background: color-mix(in srgb, currentColor 2.5%, transparent);
+.ep-welcome {
+  border-color: var(--ep-accent-line);
   display: grid;
-  gap: .35rem;
+  gap: .4rem;
 }
-.ep-empty-guide strong { font-size: .88rem; }
-.ep-empty-guide code {
+.ep-welcome ol {
+  margin: .4rem 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: .28rem;
+  line-height: 1.6;
+}
+.ep-welcome code {
   display: inline-block;
   padding: .08rem .4rem;
   border-radius: 6px;
@@ -466,11 +469,23 @@ html.dark .english-page {
           <span id="mode-pill-text">未开启英语模式</span>
         </span>
         <button id="toggle-mode-btn" type="button" class="ep-btn-ghost" hidden>开启陪练</button>
+        <span id="voice-chip" class="ep-chip" hidden></span>
       </div>
       <div class="ep-topbar-right">
+        <span id="session-name" class="ep-chip" hidden></span>
         <select id="session-select" class="ep-select" aria-label="切换练习会话" hidden></select>
       </div>
     </header>
+
+    <section id="welcome-card" class="ep-card ep-welcome" hidden aria-label="快速开始">
+      <span class="ep-card-title">还没开始练习？3 步就能开始</span>
+      <ol>
+        <li>在任意聊天里对麦麦说 <code>陪我练会儿英语</code>。</li>
+        <li>用英文和她聊几句，说错了她会先帮你改正。</li>
+        <li>说 <code>今天不练了</code> 就能恢复中文聊天。</li>
+      </ol>
+      <p class="ep-muted">在群聊里开启后整个群都会进入英语陪练，群里任何人说「恢复正常聊天」都能退出。</p>
+    </section>
 
     <!-- 核心指标区 -->
     <section class="ep-hero-grid" aria-label="核心学习指标">
@@ -559,10 +574,6 @@ html.dark .english-page {
       <div id="report-skeleton" class="ep-skeleton" hidden aria-hidden="true">
         <span></span><span></span><span></span>
       </div>
-      <div id="empty-guide" class="ep-empty-guide" hidden>
-        <strong>还没有英语陪练记录</strong>
-        <p class="ep-muted">在聊天窗口里直接发送 <code>陪我练会儿英语</code> 即可进入陪练模式，聊几轮后这里会自动展示你的难度变化与水平分析。</p>
-      </div>
       <p id="report-text" class="ep-report-text">正在读取近期英语水平分析…</p>
       <p id="status-text" class="ep-status" role="status" aria-live="polite" hidden></p>
     </section>
@@ -579,7 +590,10 @@ html.dark .english-page {
   const modePill = $("mode-pill");
   const modePillText = $("mode-pill-text");
   const toggleModeBtn = $("toggle-mode-btn");
+  const voiceChip = $("voice-chip");
+  const sessionName = $("session-name");
   const sessionSelect = $("session-select");
+  const welcomeCard = $("welcome-card");
   const levelControls = $("level-controls");
   const levelDecBtn = $("level-dec-btn");
   const levelIncBtn = $("level-inc-btn");
@@ -606,7 +620,6 @@ html.dark .english-page {
   const updatedText = $("updated-text");
   const generateBtn = $("generate-btn");
   const reportSkeleton = $("report-skeleton");
-  const emptyGuide = $("empty-guide");
   const reportText = $("report-text");
   const statusText = $("status-text");
 
@@ -822,6 +835,15 @@ html.dark .english-page {
     modePill.dataset.active = active ? "true" : "false";
     modePillText.textContent = active ? "英语陪练进行中" : "未开启英语模式";
 
+    const voiceText = String(panel.voice_text || "").trim();
+    voiceChip.textContent = voiceText;
+    voiceChip.hidden = !voiceText;
+
+    const multiSessions = Array.isArray(panel.sessions) && panel.sessions.length > 1;
+    const singleLabel = String(panel.stream_label || "").trim();
+    sessionName.textContent = singleLabel;
+    sessionName.hidden = multiSessions || !singleLabel;
+
     renderSessions(panel.sessions, panel.stream_id || selectedStreamId);
 
     levelText.textContent = panel.level_text || "—";
@@ -843,7 +865,7 @@ html.dark .english-page {
     updatedText.textContent = panel.updated_text || "暂无分析";
     const showSkeleton = !!panel.busy && !hasReport;
     reportSkeleton.hidden = !showSkeleton;
-    emptyGuide.hidden = hasHistory || showSkeleton;
+    welcomeCard.hidden = hasHistory;
     reportText.hidden = showSkeleton || !hasHistory;
     reportText.textContent = panel.report_text || "";
 

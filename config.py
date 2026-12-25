@@ -53,7 +53,7 @@ class EnglishPracticeSection(PluginConfigBase):
     )
     voice: str = Field(
         default=FOLLOW_VOICE,
-        description="只在英语模式下生效，不影响平时中文聊天。选「跟随语音插件设置」则沿用插件默认音色；下拉列表已把英文音色排在最前，支持跨语言合成的音色（如原版大肥鱼）也可直接用于英文，也可手动填写音色 ID。",
+        description="只在英语模式下生效，不影响平时中文聊天。选「跟随语音插件设置」则沿用插件默认音色；下拉列表已把英文音色排在最前，支持跨语言合成的音色也可直接用于英文，也可手动填写音色 ID。",
         json_schema_extra={"label": "英语专用音色", "group": "语音设置"},
     )
     speed: float = Field(
@@ -72,12 +72,12 @@ class EnglishPracticeSection(PluginConfigBase):
     # ── 高级适配 ──
     skip_replyer: bool = Field(
         default=True,
-        description="开启（推荐）：思考完直接发送英文，回复更快、英语更自然，且支持英语专用音色和语速。关闭：改回普通回复流程（经过 Replyer 润色），会更贴近平时人设口吻，但速度稍慢。使用 MaiBot 内置语音合成时会自动走普通流程。",
-        json_schema_extra={"label": "跳过 Replyer（英文直发）", "group": "高级适配"},
+        description="开启（推荐）：麦麦想好后直接发出英文，回复更快、英语更地道，并支持英语专用音色和语速。关闭：英文回复也会经过平时的回复润色，更贴近平时人设口吻，但稍慢。使用 MaiBot 内置语音合成时会自动改用普通回复方式。",
+        json_schema_extra={"label": "英文直发模式（推荐）", "group": "高级适配"},
     )
     voice_api: str = Field(
         default="",
-        description="一般留空自动识别即可。只有同时装了多个语音插件、想固定用其中一个时，才需要在这里指定接口全名（如 dafeiyu.tts.speak）。",
+        description="一般留空自动识别即可。只有同时装了多个语音插件、想固定用其中一个时，才需要在这里指定接口全名（格式：插件ID.接口名，例如 WhiteCloudOL.maimai-tts-plugin.tts_simple）。",
         json_schema_extra={"label": "指定语音插件接口", "placeholder": "留空自动选择", "group": "高级适配"},
     )
     voice_api_kind: VoiceApiKind = Field(

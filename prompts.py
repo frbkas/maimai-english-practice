@@ -19,7 +19,7 @@ PROACTIVE_TASK_TAG = "<plugin_proactive_task"
 
 REPLY_INSTRUCTION_SUBSTITUTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
-        re.compile(r"如果说的话有情感表达，想发语音时调用\s*`?reply`?\s*并启用大肥鱼语音扩展[^\n]*?。"),
+        re.compile(r"如果说的话有情感表达，想发语音时调用\s*`?reply`?\s*并启用[^\n，。]{0,20}?语音扩展[^\n]*?。"),
         "如果说的话有情感表达，想发语音时由 english_say 按设置自动发送语音；"
         "在 instruct 填语气，text 只写要说的内容，不要自行填写 plugin_options 或 attach_voice。",
     ),

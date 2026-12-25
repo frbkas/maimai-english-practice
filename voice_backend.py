@@ -1,7 +1,7 @@
 """英语陪练插件的语音后端适配层。
 
 把「朗读一段英文」和具体语音来源解耦：
-- 语音插件公开 API（dafeiyu.tts.speak 这类「插件自己发送」接口，或返回音频的 TTS 接口）；
+- 语音插件公开 API（`<插件ID>.speak` 这类「插件自己发送」接口，或返回音频的 TTS 接口）；
 - MaiBot 内置语音合成（由宿主 reply 工具自带的 attach_voice 承担，在 plugin.py 的回复链路里处理）。
 
 本模块只放纯函数与中立的数据结构，不直接访问插件上下文。
@@ -27,9 +27,11 @@ DEFAULT_PARAM_MAP: dict[str, str] = {
     "scope": "scope",
 }
 
+# 兼容部分私有部署的语音插件，对其他用户无影响。
 # 已知语音插件在回复链路里自带的 ReplyExtension；没有对应扩展的插件只能走 english_say 或内置语音。
 REPLY_EXTENSION_BY_PLUGIN: dict[str, str] = {"dafeiyu.tts": "dafeiyu.tts.voice"}
 
+# 兼容部分私有部署的语音插件，对其他用户无影响。
 _KNOWN_SPEED_PLUGINS = ("dafeiyu.tts",)
 
 _ADAPTER_PLUGIN_RE = re.compile(
@@ -253,7 +255,7 @@ def build_voice_api_spec(
     profile = _profile_for(plugin_id, full_name)
 
     if profile == "maimai_tts":
-        # 麦麦 TTS：tts_simple / tts_advanced 都可用 output=audio 拿音频引用，再按块读取。
+        # 麦麦多平台TTS语音（WhiteCloudOL.maimai-tts-plugin）：tts_simple / tts_advanced 都可用 output=audio 拿音频引用，再按块读取。
         simple_map = {"instruct": "style_hint", "voice": "voice_id", "with_text": "keep_text"}
         requested = (kind or "auto").lower()
         if requested == "send":

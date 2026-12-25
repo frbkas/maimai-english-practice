@@ -9,6 +9,7 @@ import copy
 import json
 import logging
 import re
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,7 @@ from .report import (
     REPORT_WINDOWS,
     REPORT_WINDOW_SEC,
     build_report_prompt,
+    build_stream_label,
     collect_english_messages,
     extract_plain_text,
     is_english_practice_message,
@@ -110,6 +112,8 @@ VOICE_INITIAL_REFRESH_SEC = 2.0
 AUDIO_FETCH_CHUNK_LIMIT = 245760
 AUDIO_FETCH_MAX_BYTES = 32 * 1024 * 1024
 AUDIO_FETCH_MAX_ROUNDS = 512
+LEGACY_PLUGIN_IDS = ("english.practice",)
+STREAM_LABEL_REFRESH_SEC = 60
 _LANG_CODE_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,32}")
 
 
@@ -123,6 +127,9 @@ class EnglishPracticePlugin(MaiBotPlugin):
         self._session_levels: dict[str, dict[str, Any]] = {}
         self._practice_days: dict[str, list[str]] = {}
         self._level_history: dict[str, list[dict[str, Any]]] = {}
+        self._stream_labels: dict[str, str] = {}
+        self._stream_labels_checked_at = 0.0
+        self._legacy_checked = False
         self._last_stream_id = ""
         self._voice_choices: list[dict[str, str]] = []
         self._voice_error = ""
@@ -376,13 +383,52 @@ class EnglishPracticePlugin(MaiBotPlugin):
             options[current] = f"已配置 · {current}"
         return options
 
+    def _voice_status(self, spec: VoiceApiSpec | None = None) -> tuple[str, str]:
+        """返回 (设置页详细提示, 面板顶部短标签)。"""
+        mode = self._voice_backend_mode()
+        active_spec = spec if spec is not None else self._resolve_plugin_spec()
+        backend = self._effective_voice_backend(spec=active_spec)
+        if backend == "plugin" and active_spec is not None:
+            extras: list[str] = []
+            if self._voice_choices:
+                extras.append(f"已加载 {len(self._voice_choices)} 个音色")
+            extras.append("支持语速" if active_spec.supports_speed else "不支持语速")
+            hint = f"当前生效：语音插件 {active_spec.api_name}（{' · '.join(extras)}）"
+            short = f"语音：{active_spec.plugin_id or active_spec.api_name}"
+            return hint, short
+        if backend == "builtin":
+            return (
+                "当前生效：MaiBot 内置语音合成（音色与语速由 MaiBot 模型设置决定）",
+                "语音：MaiBot 内置语音",
+            )
+        if mode == "off":
+            return "当前生效：仅发送文字，不发送语音", "语音：已关闭"
+        if mode == "builtin":
+            return (
+                "当前未检测到 MaiBot 内置语音合成（请检查模型设置），将自动降级为仅发文字。",
+                "语音：未检测到，只发文字",
+            )
+        if mode == "plugin":
+            return (
+                "当前未命中可用语音插件，将自动降级为仅发文字；请检查语音插件是否已启用。",
+                "语音：未检测到，只发文字",
+            )
+        if self._builtin_tts_hint is None:
+            return (
+                "当前生效：暂未检测到语音插件；如果已在 MaiBot 里配置内置语音合成，开始聊天后会自动启用，否则只发文字。",
+                "语音：开始聊天后自动检测",
+            )
+        return (
+            "当前生效：仅发送文字（未检测到语音插件或 MaiBot 内置语音合成）",
+            "语音：未检测到，只发文字",
+        )
+
     def get_webui_config_schema(self, **kwargs: Any) -> dict[str, Any]:
         schema = super().get_webui_config_schema(**kwargs)
         fields = schema.get("sections", {}).get("plugin", {}).get("fields", {})
         if not isinstance(fields, dict):
             return schema
 
-        mode = self._voice_backend_mode()
         spec = self._resolve_plugin_spec()
         backend = self._effective_voice_backend(spec=spec)
         candidates = discover_voice_apis(self._api_catalog, own_plugin_id=self._own_plugin_id())
@@ -391,32 +437,17 @@ class EnglishPracticePlugin(MaiBotPlugin):
         # 1. 在「语音方式」下实时展示当前命中的语音后端状态
         backend_field = fields.get("voice_backend")
         if isinstance(backend_field, dict):
-            if backend == "plugin" and spec is not None:
-                extras: list[str] = []
-                if self._voice_choices:
-                    extras.append(f"已加载 {len(self._voice_choices)} 个音色")
-                extras.append("支持语速" if spec.supports_speed else "不支持语速")
-                backend_field["hint"] = f"当前生效：语音插件 {spec.api_name}（{' · '.join(extras)}）"
-            elif backend == "builtin":
-                backend_field["hint"] = "当前生效：MaiBot 内置语音合成（音色与语速由 MaiBot 模型设置决定）"
-            elif mode == "off":
-                backend_field["hint"] = "当前生效：仅发送文字，不发送语音"
-            elif mode == "builtin":
-                backend_field["hint"] = "当前未检测到 MaiBot 内置语音合成（请检查模型设置），将自动降级为仅发文字。"
-            elif mode == "plugin":
-                backend_field["hint"] = "当前未命中可用语音插件，将自动降级为仅发文字；请检查语音插件是否已启用。"
-            else:
-                backend_field["hint"] = "当前生效：仅发送文字（暂未检测到语音插件或内置语音合成）"
+            backend_field["hint"], _ = self._voice_status(spec)
 
         # 2. 直发模式在内置语音下的生效说明
         skip_field = fields.get("skip_replyer")
         if isinstance(skip_field, dict) and backend == "builtin":
-            skip_field["hint"] = "当前使用内置语音合成，已自动切回标准回复链路以确保语音正常附带。"
+            skip_field["hint"] = "当前使用内置语音合成，已自动改用普通回复方式，确保语音正常附带。"
 
-        # 2.5 关闭跳过 Replyer 时插件语音无法盲听
+        # 2.5 关闭英文直发模式时插件语音无法盲听
         with_text_field = fields.get("voice_with_text")
         if isinstance(with_text_field, dict) and backend == "plugin" and not self._skip_replyer():
-            with_text_field["hint"] = "当前已关闭跳过 Replyer，插件语音在文字回复后自动补发，关闭此项时仍会先发送文字。"
+            with_text_field["hint"] = "当前已关闭英文直发模式：语音会在文字回复之后补发，所以关闭本项时文字仍会先发出。"
 
         # 3. 语音插件 API 动态下拉列表
         field = fields.get("voice_api")
@@ -440,7 +471,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             else:
                 field["hint"] = (
                     "未探测到语音插件 API；可留空改用 MaiBot 内置语音合成，"
-                    "也可以手动填写插件 API 全名（例如 dafeiyu.tts.speak）。"
+                    "也可以手动填写插件 API 全名（格式：插件ID.接口名，例如 WhiteCloudOL.maimai-tts-plugin.tts_simple）。"
                 )
 
         # 4. 英语学习音色动态下拉列表
@@ -504,6 +535,35 @@ class EnglishPracticePlugin(MaiBotPlugin):
     _is_proactive_turn = staticmethod(is_proactive_turn)
     _patch_reply_call_voice_args = staticmethod(patch_reply_call_voice_args)
 
+    def _migrate_legacy_data(self) -> None:
+        """新目录无状态/报告文件时，从旧插件 ID 目录复制历史数据（不删除旧文件）。"""
+        if self._legacy_checked:
+            return
+        self._legacy_checked = True
+        try:
+            target_dir = self._state_file().parent
+            if (target_dir / STATE_FILE_NAME).is_file() or (target_dir / REPORT_FILE_NAME).is_file():
+                return
+            target_resolved = target_dir.resolve()
+            for legacy_id in LEGACY_PLUGIN_IDS:
+                legacy_dir = target_dir.parent / legacy_id
+                if not legacy_dir.is_dir():
+                    continue
+                if legacy_dir.resolve() == target_resolved:
+                    continue
+                copied = False
+                for filename in (STATE_FILE_NAME, REPORT_FILE_NAME):
+                    src = legacy_dir / filename
+                    if src.is_file():
+                        target_dir.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, target_dir / filename)
+                        copied = True
+                if copied:
+                    LOGGER.info("已从旧插件目录 %s 迁移练习数据", legacy_dir)
+                    return
+        except Exception:
+            LOGGER.exception("从旧插件目录迁移练习数据失败")
+
     def _prune_tracked_streams(self) -> int:
         return prune_stream_maps(
             self._active,
@@ -518,6 +578,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             self._report_last_attempt,
             self._report_errors,
             self._report_notices,
+            self._stream_labels,
             max_streams=MAX_TRACKED_STREAMS,
         )
 
@@ -552,6 +613,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if self._state_loaded:
             return
         self._state_loaded = True
+        self._migrate_legacy_data()
         try:
             path = self._state_file()
             if not path.is_file():
@@ -603,6 +665,13 @@ class EnglishPracticePlugin(MaiBotPlugin):
                     records.sort(key=lambda item: item["ts"])
                     if records:
                         self._level_history[stream_id] = records[-LEVEL_HISTORY_LIMIT:]
+            raw_labels = raw.get("stream_labels") if isinstance(raw, dict) else None
+            if isinstance(raw_labels, dict):
+                for key, value in raw_labels.items():
+                    sid = str(key or "").strip()
+                    label = str(value or "").strip()
+                    if sid and label:
+                        self._stream_labels[sid] = label[:40]
             last_stream = raw.get("last_stream_id") if isinstance(raw, dict) else None
             if isinstance(last_stream, str):
                 self._last_stream_id = last_stream.strip()
@@ -632,6 +701,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             self._session_levels = {}
             self._practice_days = {}
             self._level_history = {}
+            self._stream_labels = {}
             self._last_stream_id = ""
 
     def _save_state(self) -> None:
@@ -642,6 +712,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 "session_levels": self._session_levels,
                 "practice_days": self._practice_days,
                 "level_history": self._level_history,
+                "stream_labels": self._stream_labels,
                 "last_stream_id": self._last_stream_id,
             }
             self._schedule_json_write("state", self._state_file(), payload)
@@ -749,6 +820,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if self._report_loaded:
             return
         self._report_loaded = True
+        self._migrate_legacy_data()
         try:
             path = self._report_file()
             if not path.is_file():
@@ -878,6 +950,51 @@ class EnglishPracticePlugin(MaiBotPlugin):
         known = self._known_stream_ids()
         return known[0] if known else ""
 
+    async def _refresh_stream_labels(self, force: bool = False) -> None:
+        try:
+            known = self._known_stream_ids()
+            if not known:
+                return
+            now = time.time()
+            if (
+                not force
+                and now - self._stream_labels_checked_at < STREAM_LABEL_REFRESH_SEC
+                and all(self._stream_labels.get(sid) for sid in known)
+            ):
+                return
+            self._stream_labels_checked_at = now
+            streams: list[Any] = []
+            for platform in ("all_platforms", "qq"):
+                try:
+                    result = await self.ctx.call_capability(
+                        "chat.get_all_streams", timeout_ms=3000, platform=platform
+                    )
+                except Exception as exc:
+                    LOGGER.debug("读取会话列表失败 (platform=%s): %s", platform, exc)
+                    continue
+                candidate = result.get("streams") if isinstance(result, Mapping) else result
+                if isinstance(candidate, list) and candidate:
+                    streams = candidate
+                    break
+            if not streams:
+                return
+            known_set = set(known)
+            changed = False
+            for info in streams:
+                if not isinstance(info, Mapping):
+                    continue
+                sid = str(info.get("session_id") or info.get("stream_id") or "").strip()
+                if not sid or sid not in known_set:
+                    continue
+                label = build_stream_label(info)[:40]
+                if label and self._stream_labels.get(sid) != label:
+                    self._stream_labels[sid] = label
+                    changed = True
+            if changed:
+                self._save_state()
+        except Exception:
+            LOGGER.debug("刷新会话友好名称异常", exc_info=True)
+
     def _session_summaries(self) -> list[dict[str, Any]]:
         summaries: list[dict[str, Any]] = []
         for sid in self._known_stream_ids():
@@ -886,7 +1003,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             summaries.append(
                 {
                     "stream_id": sid,
-                    "label": short_stream_label(sid),
+                    "label": self._stream_labels.get(sid) or short_stream_label(sid),
                     "active": sid in self._active,
                     "score": float(level["score"]) if level is not None else None,
                     "last_day": days[-1] if days else "",
@@ -988,7 +1105,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                     await self._generate_report_impl(trigger, target_stream_id=target)
                 except Exception as exc:
                     LOGGER.warning("生成英语水平分析失败: %s", exc)
-                    self._report_errors[target] = "本次生成失败，请稍后重试"
+                    self._report_errors[target] = "本次分析没有成功，可能是 MaiBot 的模型暂时不可用，请稍后再试。"
         finally:
             self._report_busy_streams.discard(target)
             if current_task is not None and self._report_tasks.get(target) is current_task:
@@ -1088,8 +1205,12 @@ class EnglishPracticePlugin(MaiBotPlugin):
             level_text = "—"
             level_note = "开始陪练后自动校准 1–10 连续难度"
         practice = self._practice_stats(target)
+        _, voice_text = self._voice_status()
+        stream_label = (self._stream_labels.get(target) or short_stream_label(target)) if target else ""
         return {
             "stream_id": target,
+            "stream_label": stream_label,
+            "voice_text": voice_text,
             "sessions": self._session_summaries(),
             "has_report": has_report,
             "window_label": window_label,
@@ -1113,6 +1234,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
 
     @API("english_practice_panel", description="查看近期英语水平分析面板", version="1")
     async def panel_report_state(self, stream_id: str = "") -> dict[str, Any]:
+        await self._refresh_stream_labels()
         self._maybe_trigger_lazy_report(stream_id)
         return self._report_panel_payload(stream_id)
 
@@ -1993,7 +2115,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             response = str(kwargs.get("response") or "").strip()
             if response and self._effective_voice_backend() == "plugin":
                 spec = self._resolve_plugin_spec()
-                # 声明了 language 能力的语音插件（如 Breeze）按官网式语言切换发音；
+                # 声明了 language 能力的语音插件（如部分多语种语音插件）按官网式语言切换发音；
                 # 不把 Planner 的中文语气说明自动塞进 instructions，避免改变音色/带出中文腔。
                 # 其他 TTS 继续保持原来的语气传递行为。
                 instruct = "" if spec is not None and spec.supports_language else self._extract_reply_instruct(kwargs.get("reply_tool_args"))

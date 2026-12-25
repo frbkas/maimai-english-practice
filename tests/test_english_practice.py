@@ -169,16 +169,24 @@ class VoiceBackendTests(unittest.TestCase):
     def test_discover_and_build_spec(self) -> None:
         vb = PKG.voice_backend
         entries = [
-            {"full_name": "dafeiyu.tts.speak", "plugin_id": "dafeiyu.tts", "name": "speak", "description": "语音合成发送"},
-            {"full_name": "dafeiyu.tts.voices", "plugin_id": "dafeiyu.tts", "name": "voices", "description": "音色列表"},
+            {"full_name": "demo.tts.speak", "plugin_id": "demo.tts", "name": "speak", "description": "语音合成发送"},
+            {"full_name": "demo.tts.voices", "plugin_id": "demo.tts", "name": "voices", "description": "音色列表"},
             {"full_name": "frbkas.english-practice.say", "plugin_id": "frbkas.english-practice", "name": "say", "description": "speak"},
         ]
         found = vb.discover_voice_apis(entries, own_plugin_id="frbkas.english-practice")
-        self.assertEqual([item["full_name"] for item in found], ["dafeiyu.tts.speak"])
+        self.assertEqual([item["full_name"] for item in found], ["demo.tts.speak"])
 
-        spec_submit = vb.build_voice_api_spec({"full_name": "maimai-tts.submit_job", "plugin_id": "maimai-tts", "name": "submit_job"})
+        spec_submit = vb.build_voice_api_spec({
+            "full_name": "WhiteCloudOL.maimai-tts-plugin.submit_job",
+            "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
+            "name": "submit_job",
+        })
         self.assertEqual(spec_submit.wrap_key, "")
-        spec_adv = vb.build_voice_api_spec({"full_name": "maimai-tts.tts_advanced", "plugin_id": "maimai-tts", "name": "tts_advanced"})
+        spec_adv = vb.build_voice_api_spec({
+            "full_name": "WhiteCloudOL.maimai-tts-plugin.tts_advanced",
+            "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
+            "name": "tts_advanced",
+        })
         self.assertEqual(spec_adv.wrap_key, "request")
 
         args = vb.build_api_args(
@@ -390,8 +398,8 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             p = _make_plugin(Path(tmp), voice_backend="plugin", skip_replyer=True)
             p._set_active("s1", True)
             p._api_catalog = [{
-                "full_name": "breeze.tts.speak",
-                "plugin_id": "breeze.tts",
+                "full_name": "multilang.tts.speak",
+                "plugin_id": "multilang.tts",
                 "name": "speak",
                 "description": "语音合成发送",
                 "metadata": {"speech_kind": "send", "supports": ["text", "voice", "language", "instruct"]},
@@ -471,6 +479,68 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             saved = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertIn("sA", saved["active_streams"])
             self.assertIn("sB", saved["active_streams"])
+
+    async def test_refresh_stream_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp))
+            p._set_active("s1", True)
+            p.ctx.call_capability = AsyncMock(return_value={
+                "success": True,
+                "streams": [{"session_id": "s1", "group_name": "英语角", "is_group_session": True}],
+            })
+            await p._refresh_stream_labels(force=True)
+            self.assertEqual(p._session_summaries()[0]["label"], "群聊 · 英语角")
+
+            p.ctx.call_capability = AsyncMock(return_value=[
+                {"stream_id": "s1", "user_cardname": "小明", "user_nickname": "明", "is_group_session": False}
+            ])
+            await p._refresh_stream_labels(force=True)
+            self.assertEqual(p._session_summaries()[0]["label"], "私聊 · 小明")
+            await p.on_unload()
+
+    async def test_migrate_legacy_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_dir = root / "english.practice"
+            old_dir.mkdir(parents=True)
+            old_state = old_dir / PKG.state.STATE_FILE_NAME
+            old_state.write_text(
+                json.dumps({"active_streams": {"old": "2026-01-01T00:00:00+00:00"}}),
+                encoding="utf-8",
+            )
+            new_dir = root / "frbkas.english-practice"
+            p = _make_plugin(new_dir)
+            p._ensure_state_loaded()
+            self.assertTrue(p._is_active("old"))
+            self.assertTrue((new_dir / PKG.state.STATE_FILE_NAME).is_file())
+            self.assertTrue(old_state.is_file())
+            await p.on_unload()
+
+    async def test_auto_voice_status_before_first_chat(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), voice_backend="auto")
+            p._api_catalog = []
+            p._builtin_tts_hint = None
+            schema = p.get_webui_config_schema()
+            self.assertIn("开始聊天后", schema["sections"]["plugin"]["fields"]["voice_backend"]["hint"])
+            await p.on_unload()
+
+
+class UxHelperTests(unittest.TestCase):
+    def test_build_stream_label(self) -> None:
+        fn = PKG.report.build_stream_label
+        self.assertEqual(fn({"is_group_session": True, "group_name": "英语角", "group_id": "123"}), "群聊 · 英语角")
+        self.assertEqual(fn({"chat_type": "group", "group_id": "456"}), "群聊 · 456")
+        self.assertEqual(fn({"user_cardname": "Alice", "user_nickname": "小爱", "user_id": "9"}), "私聊 · Alice")
+        self.assertEqual(fn({"user_nickname": "小爱", "user_id": "9"}), "私聊 · 小爱")
+        self.assertEqual(fn({}), "")
+
+    def test_docs_no_private_plugin_mentions(self) -> None:
+        forbidden = ("大肥鱼", "dafeiyu", "breeze")
+        for rel in ("README.md", "CHANGELOG.md", "config.py", "webui/index.html"):
+            content = (PLUGIN_DIR / rel).read_text(encoding="utf-8").lower()
+            for word in forbidden:
+                self.assertNotIn(word.lower(), content, f"{rel} 不应包含 {word}")
 
 
 class ManifestTests(unittest.TestCase):

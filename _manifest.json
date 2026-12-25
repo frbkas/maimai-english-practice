@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "id": "frbkas.english-practice",
   "name": "学英语",
-  "version": "1.6.5",
+  "version": "1.6.6",
   "description": "自然语言进入/退出的英语陪练插件：按会话动态调整 1–10 连续难度，支持先纠错再对话、自动适配语音插件与内置语音合成，并在 WebUI 提供练习日历与近期英语水平分析（24 小时 / 3 天 / 7 天自适应）。",
   "author": {
     "name": "frbkas",
@@ -36,7 +36,8 @@
     "send.custom",
     "send.text",
     "message.get_by_time_in_chat",
-    "llm.generate"
+    "llm.generate",
+    "chat.get_all_streams"
   ],
   "plugin_type": "chat",
   "display": {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Mapping
 
 from .state import MAX_DIFFICULTY, MIN_DIFFICULTY, clamp_difficulty
 
@@ -236,3 +236,19 @@ def short_stream_label(stream_id: str) -> str:
     if len(text) <= 18:
         return text
     return f"{text[:8]}…{text[-6:]}"
+
+
+def build_stream_label(info: Mapping[str, Any]) -> str:
+    """从宿主会话信息构造人类可读的标签，缺失名称时返回空字符串。"""
+    group_id = str(info.get("group_id") or "").strip()
+    chat_type = str(info.get("chat_type") or "").strip().lower()
+    is_group = bool(info.get("is_group_session")) or chat_type == "group" or bool(group_id)
+    if is_group:
+        name = str(info.get("group_name") or "").strip() or group_id
+        return f"群聊 · {name[:24]}" if name else ""
+    name = (
+        str(info.get("user_cardname") or "").strip()
+        or str(info.get("user_nickname") or "").strip()
+        or str(info.get("user_id") or "").strip()
+    )
+    return f"私聊 · {name[:24]}" if name else ""
