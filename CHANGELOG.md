@@ -1,0 +1,20 @@
+# 更新日志
+
+## v1.6.5
+
+### 新功能与体验
+- 自然语言进入/退出英语陪练模式，按会话持久化 1–10 连续动态难度与练习打卡记录。
+- 支持先纠错再对话、跳过 Replyer 的 `english_say` 直发链路与主动任务自动回退 `reply`。
+- 自动适配第三方语音插件 API（大肥鱼 TTS、麦麦 TTS 及支持 `language` 能力的插件）与 MaiBot 内置语音合成，无可用后端时降级为纯文字。
+- 提供纯原生零依赖 WebUI「学英语 · 英语水平」面板：多会话切换、一键开关陪练、难度微调/重置、月历打卡、SVG 成长曲线与近期英语水平分析（24 小时 / 3 天 / 7 天自适应）。
+
+### 代码审视修复与重构
+- 修复主动任务状态未清除、主动轮错误剪枝 `reply` 历史、以及 `_is_proactive_turn` 未重置自发消息状态的问题。
+- 直发路径 `handle_english_say` 补齐 `supports_language` 语气清空逻辑，并统一经 `normalize_result_payload` 兼容多种返回外壳。
+- 修复 Replyer 补发语音并发覆盖未取消旧任务、以及文字发送失败仍误播语音的竞态。
+- 将报告忙碌状态、提示与错误按 `stream_id` 隔离，避免多会话切换串台；兼容 Markdown 包裹的评分行解析。
+- 统一三态内置语音探测与 `_skip_replyer` 逻辑，消除无内置 TTS 时的状态分裂；补充冷启动 API 列表按需探测与后台异常兜底。
+- 放宽 `VOICE_ID_PATTERN` 以兼容含空格/斜杠/中文的音色 ID；加固 base64 音频校验与英文 CoT 裸输出拦截。
+- 修复 WebUI 切换会话时被轮询丢弃/回弹、SVG 折线图拉伸、非本月徽章文案冲突与多余定时器。
+- 将纯逻辑拆分至 `state.py`、`report.py`、`prompts.py`；状态与报告改用合并异步原子写盘并限制最大保留会话数。
+- 补充 `LICENSE`、`.gitignore`、`config.example.toml`、`CHANGELOG.md` 与标准库 `unittest` 测试套件（`tests/test_english_practice.py`），移除残留的 `webui/THIRD_PARTY_NOTICES.txt`。

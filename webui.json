@@ -1,0 +1,68 @@
+{
+  "schema_version": 2,
+  "required_capabilities": [
+    "custom_pages"
+  ],
+  "pages": [
+    {
+      "id": "english-level",
+      "title": "学英语 · 英语水平",
+      "description": "查看并管理各会话的 1–10 英语难度、练习月历、难度成长曲线与近期英语水平观察。",
+      "icon": "list",
+      "mode": "custom",
+      "entry": "webui/index.html",
+      "queries": {
+        "panel": {
+          "api": "english_practice_panel",
+          "version": "1",
+          "parameters": {
+            "stream_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "actions": {
+        "generate": {
+          "api": "english_practice_generate",
+          "version": "1",
+          "parameters": {
+            "stream_id": {
+              "type": "string"
+            }
+          }
+        },
+        "set_level": {
+          "api": "english_practice_set_level",
+          "version": "1",
+          "parameters": {
+            "stream_id": {
+              "type": "string"
+            },
+            "score": {
+              "type": "string",
+              "required": true
+            }
+          }
+        },
+        "toggle_mode": {
+          "api": "english_practice_toggle",
+          "version": "1",
+          "parameters": {
+            "stream_id": {
+              "type": "string"
+            },
+            "active": {
+              "type": "string",
+              "required": true,
+              "choices": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+config.toml
+config_back/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+english_mode_state.json*
+english_level_report.json*

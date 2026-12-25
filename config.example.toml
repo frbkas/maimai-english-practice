@@ -1,0 +1,12 @@
+[plugin]
+config_version = "1.3.0"
+enabled = true
+skip_replyer = true
+voice_backend = "auto"
+voice_api = ""
+voice_api_kind = "auto"
+voice_api_args = ""
+voice = "follow"
+speed = 1.0
+voice_with_text = true
+correct_first = true

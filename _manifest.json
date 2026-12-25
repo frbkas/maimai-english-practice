@@ -1,0 +1,50 @@
+{
+  "manifest_version": 2,
+  "id": "frbkas.english-practice",
+  "name": "学英语",
+  "version": "1.6.5",
+  "description": "自然语言进入/退出的英语陪练插件：按会话动态调整 1–10 连续难度，支持先纠错再对话、自动适配语音插件与内置语音合成，并在 WebUI 提供练习日历与近期英语水平分析（24 小时 / 3 天 / 7 天自适应）。",
+  "author": {
+    "name": "frbkas",
+    "url": "https://github.com/frbkas"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/frbkas/maimai-english-practice",
+    "homepage": "https://github.com/frbkas/maimai-english-practice",
+    "documentation": "https://github.com/frbkas/maimai-english-practice#readme",
+    "issues": "https://github.com/frbkas/maimai-english-practice/issues"
+  },
+  "host_application": {
+    "min_version": "1.4.8",
+    "max_version": "1.5.99"
+  },
+  "sdk": {
+    "min_version": "2.23.0",
+    "max_version": "2.99.99"
+  },
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "dependencies": [],
+  "capabilities": [
+    "api.list",
+    "api.call",
+    "send.custom",
+    "send.text",
+    "message.get_by_time_in_chat",
+    "llm.generate"
+  ],
+  "plugin_type": "chat",
+  "display": {
+    "icon": {
+      "type": "local",
+      "value": "assets/icon.svg",
+      "fallback": "languages"
+    }
+  },
+  "changelog": "CHANGELOG.md"
+}

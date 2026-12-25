@@ -1,0 +1,1006 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学英语 · 英语水平</title>
+<style>
+:root { color-scheme: light dark; }
+html, body { margin: 0; padding: 0; background: transparent; }
+[hidden] { display: none !important; }
+
+.english-page {
+  --ep-accent: #b9774f;
+  --ep-accent-contrast: #fff;
+  --ep-accent-soft: color-mix(in srgb, var(--ep-accent) 13%, transparent);
+  --ep-accent-line: color-mix(in srgb, var(--ep-accent) 44%, transparent);
+  --ep-ok: #3d9970;
+  --ep-ok-soft: color-mix(in srgb, var(--ep-ok) 15%, transparent);
+  --ep-danger: #d46b5f;
+  --ep-surface: color-mix(in srgb, currentColor 4.8%, transparent);
+  --ep-surface-2: color-mix(in srgb, currentColor 8.5%, transparent);
+  --ep-border: color-mix(in srgb, currentColor 12%, transparent);
+  --ep-divider: color-mix(in srgb, currentColor 8%, transparent);
+  --ep-muted: color-mix(in srgb, currentColor 58%, transparent);
+  --ep-radius: 16px;
+  --ep-radius-sm: 10px;
+
+  box-sizing: border-box;
+  width: min(100%, 56rem);
+  margin: 0 auto;
+  padding: 1rem clamp(.75rem, 2.2vw, 1.25rem) 1.5rem;
+  color: inherit;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+html.dark .english-page {
+  --ep-accent: #d39a70;
+  --ep-accent-contrast: #2a170d;
+  --ep-ok: #5bc293;
+}
+@media (prefers-color-scheme: dark) {
+  html:not(.light):not([data-theme="light"]) .english-page {
+    --ep-accent: #d39a70;
+    --ep-accent-contrast: #2a170d;
+    --ep-ok: #5bc293;
+  }
+}
+.english-page *, .english-page *::before, .english-page *::after { box-sizing: border-box; }
+.english-page h1, .english-page h2, .english-page p { margin: 0; }
+.english-page button, .english-page select { font: inherit; color: inherit; }
+
+.ep-stack { display: grid; gap: 1rem; }
+.ep-card {
+  min-width: 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--ep-border);
+  border-radius: var(--ep-radius);
+  background: var(--ep-surface);
+}
+.ep-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.ep-card-title { font-weight: 650; font-size: .95rem; letter-spacing: -.01em; }
+.ep-muted { color: var(--ep-muted); font-size: .8rem; }
+
+/* 顶部状态与会话栏 */
+.ep-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.ep-topbar-left, .ep-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ep-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  padding: .28rem .7rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 600;
+  border: 1px solid var(--ep-border);
+  background: var(--ep-surface);
+}
+.ep-pill[data-active="true"] {
+  border-color: color-mix(in srgb, var(--ep-ok) 38%, transparent);
+  background: var(--ep-ok-soft);
+  color: var(--ep-ok);
+}
+.ep-dot {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: var(--ep-muted);
+}
+.ep-pill[data-active="true"] .ep-dot {
+  background: var(--ep-ok);
+  box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--ep-ok) 25%, transparent);
+}
+.ep-select {
+  min-height: 2rem;
+  max-width: 15rem;
+  padding: .22rem .65rem;
+  border: 1px solid var(--ep-border);
+  border-radius: var(--ep-radius-sm);
+  background: var(--ep-surface);
+  font-size: .82rem;
+  cursor: pointer;
+}
+.ep-select:focus-visible, .ep-btn:focus-visible, .ep-btn-ghost:focus-visible, .ep-icon-btn:focus-visible {
+  outline: 2px solid var(--ep-accent);
+  outline-offset: 2px;
+}
+
+/* 按钮体系 */
+.ep-btn, .ep-btn-ghost, .ep-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  border-radius: var(--ep-radius-sm);
+  font-size: .82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.ep-btn {
+  min-height: 2.05rem;
+  padding: .28rem .9rem;
+  border: 1px solid transparent;
+  background: var(--ep-accent);
+  color: var(--ep-accent-contrast);
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 16%, transparent);
+}
+.ep-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ep-accent) 88%, #fff); }
+.ep-btn-ghost {
+  min-height: 2rem;
+  padding: .22rem .72rem;
+  border: 1px solid var(--ep-border);
+  background: transparent;
+}
+.ep-btn-ghost:hover:not(:disabled) { background: var(--ep-surface-2); }
+.ep-icon-btn {
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 1px solid var(--ep-border);
+  background: transparent;
+  font-size: .95rem;
+  line-height: 1;
+}
+.ep-icon-btn:hover:not(:disabled) { background: var(--ep-surface-2); border-color: var(--ep-accent-line); }
+.ep-btn:disabled, .ep-btn-ghost:disabled, .ep-icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.ep-spinner {
+  width: .85rem;
+  height: .85rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ep-spin .7s linear infinite;
+}
+@keyframes ep-spin { to { transform: rotate(360deg); } }
+
+/* 核心指标区 */
+.ep-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.ep-level-card {
+  display: grid;
+  gap: .75rem;
+  align-content: space-between;
+}
+.ep-level-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.ep-level-main {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+  flex-wrap: wrap;
+}
+.ep-level-value {
+  font-size: 2.15rem;
+  font-weight: 750;
+  letter-spacing: -.03em;
+  line-height: 1.05;
+  color: var(--ep-accent);
+  font-variant-numeric: tabular-nums;
+}
+.ep-stage-badge {
+  padding: .16rem .55rem;
+  border-radius: 999px;
+  background: var(--ep-accent-soft);
+  color: var(--ep-accent);
+  font-size: .76rem;
+  font-weight: 650;
+}
+.ep-level-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+.ep-segments {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: .28rem;
+  height: .48rem;
+}
+.ep-seg {
+  border-radius: 999px;
+  background: var(--ep-surface-2);
+  overflow: hidden;
+  position: relative;
+}
+.ep-seg-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ep-accent);
+  border-radius: 999px;
+  transition: width .2s ease;
+}
+
+.ep-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+}
+.ep-kpi {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .35rem;
+  padding: .85rem .9rem;
+  border: 1px solid var(--ep-border);
+  border-radius: var(--ep-radius);
+  background: var(--ep-surface);
+  min-width: 0;
+}
+.ep-kpi-label { color: var(--ep-muted); font-size: .76rem; font-weight: 500; }
+.ep-kpi-value {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.ep-kpi-sub { color: var(--ep-muted); font-size: .73rem; }
+
+/* 双卡可视化区 */
+.ep-viz-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+/* 原生月历 */
+.ep-cal-card { display: grid; gap: .65rem; align-content: start; }
+.ep-cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.ep-cal-month {
+  font-weight: 650;
+  font-size: .92rem;
+  font-variant-numeric: tabular-nums;
+}
+.ep-cal-actions { display: inline-flex; align-items: center; gap: .3rem; }
+.ep-cal-weekdays, .ep-cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .22rem;
+  text-align: center;
+}
+.ep-cal-weekdays span {
+  font-size: .74rem;
+  color: var(--ep-muted);
+  padding: .2rem 0;
+  font-weight: 500;
+}
+.ep-cal-day {
+  aspect-ratio: 1 / 1;
+  max-height: 2.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.ep-cal-day.is-empty { visibility: hidden; }
+.ep-cal-day.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--ep-accent-line);
+  font-weight: 650;
+}
+.ep-cal-day.is-practiced {
+  background: var(--ep-accent);
+  color: var(--ep-accent-contrast);
+  font-weight: 700;
+}
+.ep-cal-day.is-today.is-practiced {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ep-accent-contrast) 38%, transparent);
+}
+.ep-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  padding-top: .15rem;
+}
+.ep-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  color: var(--ep-muted);
+  font-size: .78rem;
+}
+.ep-legend i {
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: var(--ep-accent);
+  box-shadow: 0 0 0 .18rem var(--ep-accent-soft);
+  display: inline-block;
+}
+
+/* SVG 难度成长曲线 */
+.ep-chart-card { display: grid; gap: .65rem; align-content: start; }
+.ep-chart-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 12.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ep-chart-svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 380 / 176;
+  max-height: 13.5rem;
+  display: block;
+  overflow: visible;
+}
+.ep-chart-grid { stroke: var(--ep-divider); stroke-width: 1; }
+.ep-chart-axis { fill: var(--ep-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ep-chart-area { fill: var(--ep-accent-soft); }
+.ep-chart-line { fill: none; stroke: var(--ep-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ep-chart-point { fill: var(--ep-accent); cursor: pointer; transition: r .12s ease; }
+.ep-chart-point:hover, .ep-chart-point:focus { outline: none; }
+.ep-chart-empty {
+  text-align: center;
+  padding: 2.2rem 1rem;
+  color: var(--ep-muted);
+  font-size: .84rem;
+  line-height: 1.6;
+}
+.ep-chart-hover {
+  font-size: .78rem;
+  color: var(--ep-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 24 小时报告卡 */
+.ep-report-card { display: grid; gap: .7rem; }
+.ep-report-meta {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.ep-chip {
+  padding: .14rem .52rem;
+  border-radius: 999px;
+  border: 1px solid var(--ep-border);
+  font-size: .75rem;
+  color: var(--ep-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ep-report-text {
+  font-size: .94rem;
+  line-height: 1.78;
+  color: color-mix(in srgb, currentColor 90%, transparent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ep-empty-guide {
+  padding: .9rem 1rem;
+  border-radius: var(--ep-radius-sm);
+  border: 1px dashed var(--ep-border);
+  background: color-mix(in srgb, currentColor 2.5%, transparent);
+  display: grid;
+  gap: .35rem;
+}
+.ep-empty-guide strong { font-size: .88rem; }
+.ep-empty-guide code {
+  display: inline-block;
+  padding: .08rem .4rem;
+  border-radius: 6px;
+  background: var(--ep-accent-soft);
+  color: var(--ep-accent);
+  font-family: inherit;
+  font-weight: 600;
+}
+.ep-skeleton { display: grid; gap: .5rem; padding: .2rem 0; }
+.ep-skeleton span {
+  display: block;
+  height: .85rem;
+  border-radius: 6px;
+  background: var(--ep-surface-2);
+  animation: ep-pulse 1.3s ease-in-out infinite;
+}
+.ep-skeleton span:nth-child(2) { width: 92%; }
+.ep-skeleton span:nth-child(3) { width: 68%; }
+@keyframes ep-pulse { 0%, 100% { opacity: .45; } 50% { opacity: .95; } }
+
+.ep-status { font-size: .8rem; color: var(--ep-muted); overflow-wrap: anywhere; }
+.ep-status[data-tone="error"] { color: var(--ep-danger); }
+
+/* 响应式 */
+@media (max-width: 760px) {
+  .ep-hero-grid, .ep-viz-grid { grid-template-columns: minmax(0, 1fr); }
+  .ep-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .english-page { padding: .75rem .65rem 1.2rem; }
+  .ep-card { padding: .85rem .9rem; }
+  .ep-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ep-kpi:last-child { grid-column: span 2; }
+  .ep-level-value { font-size: 1.85rem; }
+}
+</style>
+</head>
+<body>
+<main class="english-page">
+  <div class="ep-stack">
+    <!-- 顶部状态与会话栏 -->
+    <header class="ep-topbar">
+      <div class="ep-topbar-left">
+        <span id="mode-pill" class="ep-pill" data-active="false">
+          <span class="ep-dot" aria-hidden="true"></span>
+          <span id="mode-pill-text">未开启英语模式</span>
+        </span>
+        <button id="toggle-mode-btn" type="button" class="ep-btn-ghost" hidden>开启陪练</button>
+      </div>
+      <div class="ep-topbar-right">
+        <select id="session-select" class="ep-select" aria-label="切换练习会话" hidden></select>
+      </div>
+    </header>
+
+    <!-- 核心指标区 -->
+    <section class="ep-hero-grid" aria-label="核心学习指标">
+      <div class="ep-card ep-level-card">
+        <div class="ep-card-head">
+          <span class="ep-card-title">当前英语水平</span>
+          <div id="level-controls" class="ep-level-controls" hidden>
+            <button id="level-dec-btn" type="button" class="ep-icon-btn" title="降低 0.5 难度" aria-label="降低 0.5 难度">−</button>
+            <button id="level-inc-btn" type="button" class="ep-icon-btn" title="提高 0.5 难度" aria-label="提高 0.5 难度">+</button>
+            <button id="level-reset-btn" type="button" class="ep-btn-ghost" title="重置为默认 4.0">重置</button>
+          </div>
+        </div>
+        <div class="ep-level-row">
+          <div class="ep-level-main">
+            <span id="level-text" class="ep-level-value">—</span>
+            <span id="stage-badge" class="ep-stage-badge" hidden></span>
+          </div>
+        </div>
+        <div id="level-segments" class="ep-segments" aria-hidden="true"></div>
+        <p id="level-note" class="ep-muted">正在读取练习数据…</p>
+      </div>
+
+      <div class="ep-kpi-grid">
+        <div class="ep-kpi">
+          <span class="ep-kpi-label">连续练习</span>
+          <span id="streak-text" class="ep-kpi-value">0 天</span>
+          <span id="month-days-text" class="ep-kpi-sub">本月 0 天</span>
+        </div>
+        <div class="ep-kpi">
+          <span class="ep-kpi-label">上次分析消息</span>
+          <span id="message-count" class="ep-kpi-value">—</span>
+          <span id="message-window-sub" class="ep-kpi-sub">近期</span>
+        </div>
+        <div class="ep-kpi">
+          <span class="ep-kpi-label">上次分析词数</span>
+          <span id="word-count" class="ep-kpi-value">—</span>
+          <span class="ep-kpi-sub">英文词数</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 双卡可视化区 -->
+    <section class="ep-viz-grid" aria-label="练习日历与成长曲线">
+      <div class="ep-card ep-cal-card">
+        <div class="ep-card-head">
+          <span class="ep-card-title">练习日历</span>
+          <span id="cal-month-badge" class="ep-chip">本月 0 天</span>
+        </div>
+        <div class="ep-cal-nav">
+          <span id="cal-month-title" class="ep-cal-month"></span>
+          <div class="ep-cal-actions">
+            <button id="cal-today-btn" type="button" class="ep-btn-ghost" hidden>回本月</button>
+            <button id="cal-prev-btn" type="button" class="ep-icon-btn" aria-label="上个月">‹</button>
+            <button id="cal-next-btn" type="button" class="ep-icon-btn" aria-label="下个月">›</button>
+          </div>
+        </div>
+        <div class="ep-cal-weekdays" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div id="cal-days" class="ep-cal-days" role="grid" aria-label="练习日期网格"></div>
+        <div class="ep-cal-foot">
+          <span class="ep-legend"><i></i>练过的日子</span>
+          <span id="cal-total-text" class="ep-muted">累计 0 天</span>
+        </div>
+      </div>
+
+      <div class="ep-card ep-chart-card">
+        <div class="ep-card-head">
+          <span class="ep-card-title">难度成长曲线</span>
+          <span id="chart-hover" class="ep-chart-hover"></span>
+        </div>
+        <div id="chart-wrap" class="ep-chart-wrap"></div>
+        <p id="growth-text" class="ep-muted"></p>
+      </div>
+    </section>
+
+    <!-- 近期英语水平观察 -->
+    <section class="ep-card ep-report-card" aria-label="英语水平观察">
+      <div class="ep-card-head">
+        <div class="ep-report-meta">
+          <span class="ep-card-title">近期英语水平观察</span>
+          <span id="updated-text" class="ep-chip">暂无分析</span>
+        </div>
+        <button id="generate-btn" type="button" class="ep-btn">立即生成分析</button>
+      </div>
+      <div id="report-skeleton" class="ep-skeleton" hidden aria-hidden="true">
+        <span></span><span></span><span></span>
+      </div>
+      <div id="empty-guide" class="ep-empty-guide" hidden>
+        <strong>还没有英语陪练记录</strong>
+        <p class="ep-muted">在聊天窗口里直接发送 <code>陪我练会儿英语</code> 即可进入陪练模式，聊几轮后这里会自动展示你的难度变化与水平分析。</p>
+      </div>
+      <p id="report-text" class="ep-report-text">正在读取近期英语水平分析…</p>
+      <p id="status-text" class="ep-status" role="status" aria-live="polite" hidden></p>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  document.body.classList.add("maibot-page");
+  const bridge = window.maibot;
+
+  const $ = (id) => document.getElementById(id);
+  const modePill = $("mode-pill");
+  const modePillText = $("mode-pill-text");
+  const toggleModeBtn = $("toggle-mode-btn");
+  const sessionSelect = $("session-select");
+  const levelControls = $("level-controls");
+  const levelDecBtn = $("level-dec-btn");
+  const levelIncBtn = $("level-inc-btn");
+  const levelResetBtn = $("level-reset-btn");
+  const levelText = $("level-text");
+  const stageBadge = $("stage-badge");
+  const levelSegments = $("level-segments");
+  const levelNote = $("level-note");
+  const streakText = $("streak-text");
+  const monthDaysText = $("month-days-text");
+  const messageCount = $("message-count");
+  const messageWindowSub = $("message-window-sub");
+  const wordCount = $("word-count");
+  const calMonthBadge = $("cal-month-badge");
+  const calMonthTitle = $("cal-month-title");
+  const calTodayBtn = $("cal-today-btn");
+  const calPrevBtn = $("cal-prev-btn");
+  const calNextBtn = $("cal-next-btn");
+  const calDays = $("cal-days");
+  const calTotalText = $("cal-total-text");
+  const chartHover = $("chart-hover");
+  const chartWrap = $("chart-wrap");
+  const growthText = $("growth-text");
+  const updatedText = $("updated-text");
+  const generateBtn = $("generate-btn");
+  const reportSkeleton = $("report-skeleton");
+  const emptyGuide = $("empty-guide");
+  const reportText = $("report-text");
+  const statusText = $("status-text");
+
+  const now = new Date();
+  let viewYear = now.getFullYear();
+  let viewMonth = now.getMonth();
+  let panel = {};
+  let selectedStreamId = "";
+  let loading = false;
+  let busyAction = false;
+  let actionError = "";
+  let pollTimer = null;
+  let quickTimer = null;
+  let loadSeq = 0;
+
+  function unwrap(value) {
+    if (value && typeof value === "object" && value.result && typeof value.result === "object") {
+      if (value.success === true || value.ok === true) return value.result;
+    }
+    return value && typeof value === "object" ? value : {};
+  }
+
+  function pad2(n) { return String(n).padStart(2, "0"); }
+
+  function stageForScore(score) {
+    if (typeof score !== "number" || !Number.isFinite(score)) return "";
+    if (score < 3.0) return "基础短句";
+    if (score < 5.0) return "日常起步";
+    if (score < 7.0) return "流畅交流";
+    if (score < 8.5) return "进阶表达";
+    return "接近母语";
+  }
+
+  function renderSegments(score) {
+    const val = typeof score === "number" && Number.isFinite(score) ? Math.max(0, Math.min(10, score)) : 0;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 10; i++) {
+      const seg = document.createElement("span");
+      seg.className = "ep-seg";
+      const fill = document.createElement("span");
+      fill.className = "ep-seg-fill";
+      const pct = Math.max(0, Math.min(1, val - i)) * 100;
+      fill.style.width = pct.toFixed(1) + "%";
+      seg.appendChild(fill);
+      frag.appendChild(seg);
+    }
+    levelSegments.replaceChildren(frag);
+  }
+
+  function renderCalendar(dates) {
+    const dateSet = new Set(
+      Array.isArray(dates) ? dates.filter((d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) : []
+    );
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+    const isCurrentMonth = viewYear === today.getFullYear() && viewMonth === today.getMonth();
+    const monthPrefix = `${viewYear}-${pad2(viewMonth + 1)}-`;
+
+    calMonthTitle.textContent = `${viewYear} 年 ${viewMonth + 1} 月`;
+    calTodayBtn.hidden = isCurrentMonth;
+
+    let monthCount = 0;
+    dateSet.forEach((d) => { if (d.startsWith(monthPrefix)) monthCount++; });
+    calMonthBadge.textContent = isCurrentMonth ? `本月 ${monthCount} 天` : `该月 ${monthCount} 天`;
+    calTotalText.textContent = `累计 ${dateSet.size} 天`;
+
+    const curMonthPrefix = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-`;
+    let curMonthCount = 0;
+    dateSet.forEach((d) => { if (d.startsWith(curMonthPrefix)) curMonthCount++; });
+    monthDaysText.textContent = `本月 ${curMonthCount} 天`;
+
+    const firstDay = new Date(viewYear, viewMonth, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7;
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < startOffset; i++) {
+      const cell = document.createElement("span");
+      cell.className = "ep-cal-day is-empty";
+      frag.appendChild(cell);
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const key = `${monthPrefix}${pad2(day)}`;
+      const cell = document.createElement("span");
+      cell.className = "ep-cal-day";
+      if (key === todayKey) cell.classList.add("is-today");
+      if (dateSet.has(key)) cell.classList.add("is-practiced");
+      cell.textContent = String(day);
+      cell.title = dateSet.has(key) ? `${key} · 已练习` : key;
+      frag.appendChild(cell);
+    }
+    calDays.replaceChildren(frag);
+  }
+
+  function renderChart(history) {
+    const records = Array.isArray(history)
+      ? history.filter((item) => item && Number.isFinite(item.score) && Number.isFinite(item.ts))
+      : [];
+    chartHover.textContent = "";
+    if (records.length < 2) {
+      chartWrap.innerHTML = '<div class="ep-chart-empty">继续用英语聊几轮后，这里会自动绘出你的难度成长曲线。</div>';
+      return;
+    }
+    const W = 380, H = 176;
+    const padL = 28, padR = 14, padT = 14, padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const xAt = (idx) => padL + (records.length === 1 ? plotW / 2 : (idx / (records.length - 1)) * plotW);
+    const yAt = (score) => padT + ((10 - Math.max(1, Math.min(10, score))) / 9) * plotH;
+
+    const pts = records.map((r, i) => ({
+      x: xAt(i),
+      y: yAt(r.score),
+      score: r.score,
+      date: formatShortDate(r.ts),
+    }));
+
+    const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+
+    const yTicks = [10, 7, 4, 1];
+    const gridSvg = yTicks.map((t) => {
+      const y = yAt(t).toFixed(1);
+      return `<line class="ep-chart-grid" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" />`
+        + `<text class="ep-chart-axis" x="${padL - 6}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end">${t}</text>`;
+    }).join("");
+
+    const firstLabel = pts[0].date;
+    const lastLabel = pts[pts.length - 1].date;
+    const xAxisSvg = `<text class="ep-chart-axis" x="${padL}" y="${H - 5}" text-anchor="start">${firstLabel}</text>`
+      + `<text class="ep-chart-axis" x="${W - padR}" y="${H - 5}" text-anchor="end">${lastLabel}</text>`;
+
+    const dotsSvg = pts.map((p, i) =>
+      `<circle class="ep-chart-point" data-idx="${i}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${i === pts.length - 1 ? 4 : 3}" tabindex="0" aria-label="${p.date} ${p.score.toFixed(1)} 分" />`
+    ).join("");
+
+    chartWrap.innerHTML = `<svg class="ep-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="难度成长折线图">${gridSvg}${xAxisSvg}<path class="ep-chart-area" d="${areaD}" /><path class="ep-chart-line" d="${lineD}" />${dotsSvg}</svg>`;
+
+    const latest = pts[pts.length - 1];
+    chartHover.textContent = `最新 ${latest.score.toFixed(1)} / 10`;
+
+    chartWrap.querySelectorAll(".ep-chart-point").forEach((el) => {
+      const show = () => {
+        const p = pts[Number(el.dataset.idx)];
+        if (p) chartHover.textContent = `${p.date} · ${p.score.toFixed(1)} / 10`;
+      };
+      el.addEventListener("mouseenter", show);
+      el.addEventListener("focus", show);
+      el.addEventListener("click", show);
+    });
+  }
+
+  function formatShortDate(ts) {
+    const d = new Date(ts * 1000);
+    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function renderSessions(sessions, currentId) {
+    if (!Array.isArray(sessions) || sessions.length <= 1) {
+      sessionSelect.hidden = true;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    sessions.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.stream_id;
+      const badge = s.active ? "● " : "";
+      const score = typeof s.score === "number" ? ` · ${s.score.toFixed(1)}` : "";
+      opt.textContent = `${badge}${s.label || s.stream_id}${score}`;
+      if (s.stream_id === currentId) opt.selected = true;
+      frag.appendChild(opt);
+    });
+    sessionSelect.replaceChildren(frag);
+    sessionSelect.hidden = false;
+  }
+
+  function updateButtons() {
+    const reportBusy = busyAction || !!panel.busy;
+    generateBtn.disabled = reportBusy || !panel.stream_id;
+    generateBtn.innerHTML = reportBusy
+      ? '<span class="ep-spinner" aria-hidden="true"></span>正在分析…'
+      : "立即生成分析";
+
+    const hasStream = !!panel.stream_id;
+    toggleModeBtn.hidden = !hasStream;
+    toggleModeBtn.disabled = busyAction;
+    toggleModeBtn.textContent = panel.level_active ? "结束陪练" : "开启陪练";
+
+    levelControls.hidden = !hasStream;
+    const score = typeof panel.level_score === "number" ? panel.level_score : 4.0;
+    levelDecBtn.disabled = busyAction || score <= 1.0;
+    levelIncBtn.disabled = busyAction || score >= 10.0;
+    levelResetBtn.disabled = busyAction || Math.abs(score - 4.0) < 0.05;
+  }
+
+  function updateStatus() {
+    const parts = [];
+    if (actionError) parts.push(actionError);
+    if (panel.status_text) parts.push(panel.status_text);
+    const text = parts.join(" · ");
+    statusText.textContent = text;
+    statusText.hidden = !text;
+    statusText.dataset.tone = actionError ? "error" : "normal";
+  }
+
+  function render(data, opts) {
+    panel = data || {};
+    if (!(opts && opts.preserveSelection) && panel.stream_id) selectedStreamId = panel.stream_id;
+    const active = !!panel.level_active;
+    const hasReport = !!panel.has_report;
+    const hasHistory = !!panel.stream_id;
+
+    modePill.dataset.active = active ? "true" : "false";
+    modePillText.textContent = active ? "英语陪练进行中" : "未开启英语模式";
+
+    renderSessions(panel.sessions, panel.stream_id || selectedStreamId);
+
+    levelText.textContent = panel.level_text || "—";
+    const stage = stageForScore(panel.level_score);
+    stageBadge.textContent = stage;
+    stageBadge.hidden = !stage;
+    renderSegments(panel.level_score);
+    levelNote.textContent = panel.level_note || "";
+
+    streakText.textContent = panel.streak_text || "0 天";
+    messageCount.textContent = hasReport ? String(Number(panel.message_count) || 0) : "—";
+    messageWindowSub.textContent = hasReport ? (panel.window_label || "近期") : "近期";
+    wordCount.textContent = hasReport ? String(Number(panel.word_count) || 0) : "—";
+
+    renderCalendar(panel.practice_dates || []);
+    renderChart(panel.level_history || []);
+    growthText.textContent = String(panel.growth_text || "").trim();
+
+    updatedText.textContent = panel.updated_text || "暂无分析";
+    const showSkeleton = !!panel.busy && !hasReport;
+    reportSkeleton.hidden = !showSkeleton;
+    emptyGuide.hidden = hasHistory || showSkeleton;
+    reportText.hidden = showSkeleton || !hasHistory;
+    reportText.textContent = panel.report_text || "";
+
+    updateStatus();
+    updateButtons();
+    schedulePoll();
+  }
+
+  function clearQuickTimer() {
+    if (quickTimer !== null) {
+      window.clearTimeout(quickTimer);
+      quickTimer = null;
+    }
+  }
+
+  async function loadPanel(options) {
+    const force = !!(options && options.force);
+    if (!bridge || typeof bridge.query !== "function") return;
+    if (loading && !force) return;
+    const seq = ++loadSeq;
+    const reqStreamId = selectedStreamId;
+    loading = true;
+    try {
+      const args = reqStreamId ? { stream_id: reqStreamId } : {};
+      const data = unwrap(await bridge.query("panel", args));
+      if (seq !== loadSeq) return;
+      if (data && Object.keys(data).length) {
+        if (!reqStreamId || data.stream_id === reqStreamId) {
+          if (data.stream_id) selectedStreamId = data.stream_id;
+        } else if (Array.isArray(data.sessions) && !data.sessions.some((s) => s.stream_id === reqStreamId)) {
+          selectedStreamId = data.stream_id || "";
+        }
+        actionError = "";
+        render(data, { preserveSelection: true });
+      }
+    } catch (error) {
+      if (seq !== loadSeq) return;
+      actionError = "读取面板数据失败，稍后会自动重试";
+      updateStatus();
+    } finally {
+      if (seq === loadSeq) loading = false;
+    }
+  }
+
+  async function runAction(name, payload) {
+    if (!bridge || typeof bridge.action !== "function" || busyAction) return;
+    busyAction = true;
+    actionError = "";
+    updateStatus();
+    updateButtons();
+    try {
+      const result = unwrap(await bridge.action(name, payload));
+      if (result && Object.keys(result).length) render(result);
+    } catch (error) {
+      const detail = error && error.message ? String(error.message).trim() : "";
+      actionError = detail ? `操作失败：${detail}` : "操作请求失败，请稍后重试";
+      updateStatus();
+    } finally {
+      busyAction = false;
+      updateButtons();
+    }
+  }
+
+  function schedulePoll() {
+    if (pollTimer !== null) {
+      window.clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    if (document.hidden) return;
+    const delay = (busyAction || !!panel.busy) ? 2000 : 20000;
+    pollTimer = window.setTimeout(async () => {
+      pollTimer = null;
+      if (!document.hidden && !busyAction) await loadPanel();
+      schedulePoll();
+    }, delay);
+  }
+
+  calPrevBtn.addEventListener("click", () => {
+    viewMonth -= 1;
+    if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+    renderCalendar(panel.practice_dates || []);
+  });
+  calNextBtn.addEventListener("click", () => {
+    viewMonth += 1;
+    if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+    renderCalendar(panel.practice_dates || []);
+  });
+  calTodayBtn.addEventListener("click", () => {
+    const t = new Date();
+    viewYear = t.getFullYear();
+    viewMonth = t.getMonth();
+    renderCalendar(panel.practice_dates || []);
+  });
+
+  sessionSelect.addEventListener("change", () => {
+    clearQuickTimer();
+    selectedStreamId = sessionSelect.value || "";
+    loadPanel({ force: true });
+  });
+
+  generateBtn.addEventListener("click", async () => {
+    clearQuickTimer();
+    await runAction("generate", selectedStreamId ? { stream_id: selectedStreamId } : {});
+    quickTimer = window.setTimeout(() => {
+      quickTimer = null;
+      if (!document.hidden && !busyAction) loadPanel({ force: true });
+    }, 600);
+  });
+
+  levelDecBtn.addEventListener("click", () => {
+    const cur = typeof panel.level_score === "number" ? panel.level_score : 4.0;
+    const next = Math.max(1.0, Math.round((cur - 0.5) * 10) / 10);
+    runAction("set_level", { stream_id: panel.stream_id || selectedStreamId, score: String(next) });
+  });
+  levelIncBtn.addEventListener("click", () => {
+    const cur = typeof panel.level_score === "number" ? panel.level_score : 4.0;
+    const next = Math.min(10.0, Math.round((cur + 0.5) * 10) / 10);
+    runAction("set_level", { stream_id: panel.stream_id || selectedStreamId, score: String(next) });
+  });
+  levelResetBtn.addEventListener("click", () => {
+    runAction("set_level", { stream_id: panel.stream_id || selectedStreamId, score: "4.0" });
+  });
+  toggleModeBtn.addEventListener("click", () => {
+    runAction("toggle_mode", {
+      stream_id: panel.stream_id || selectedStreamId,
+      active: panel.level_active ? "false" : "true",
+    });
+  });
+
+  if (!bridge || typeof bridge.query !== "function") {
+    levelNote.textContent = "请从 MaiBot 管理面板打开此页。";
+    reportText.textContent = "请从 MaiBot 管理面板打开此页。";
+    generateBtn.disabled = true;
+    return;
+  }
+
+  async function boot() {
+    try {
+      if (bridge.ready && typeof bridge.ready.then === "function") await bridge.ready;
+    } catch (error) { /* ignore */ }
+    await loadPanel();
+    schedulePoll();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !busyAction) {
+        loadPanel();
+        schedulePoll();
+      } else {
+        clearQuickTimer();
+        if (pollTimer !== null) {
+          window.clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+      }
+    });
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
