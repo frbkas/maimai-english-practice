@@ -507,6 +507,7 @@ def build_english_mode_prompt(
     backend: str,
     voice_with_text: bool,
     correct_first: bool,
+    explicit_voice_off: bool = False,
 ) -> str:
     if skip_mode:
         if proactive:
@@ -600,7 +601,10 @@ def build_english_mode_prompt(
             "调用 reply 时不要填写内置 attach_voice，也不要选择 plugin_options 里的语音扩展。"
         )
     else:
-        lines.append("- 语音要求：本轮只发文字回复，不发送语音。")
+        if explicit_voice_off:
+            lines.append("- 语音要求：当前已关闭语音，本轮只发文字回复，不要填写 attach_voice 或语音扩展。")
+        else:
+            lines.append("- 语音要求：若当前提供了语音扩展（plugin_options），可按平时习惯自行决定是否启用；否则只发文字回复。")
     if correct_first:
         lines.append(
             "- 纠错要求：如果对方这句英文有语法、用词或拼写错误，先在回复第一行单独给出正确的英文句子，"
@@ -613,7 +617,7 @@ def build_english_mode_prompt(
     return "\n".join(lines)
 
 
-def build_reply_voice_hint(backend: str, voice_with_text: bool) -> str:
+def build_reply_voice_hint(backend: str, voice_with_text: bool, *, explicit_voice_off: bool = False) -> str:
     if backend == "builtin":
         voice_mode = "with_text" if voice_with_text else "voice_only"
         return (
@@ -625,6 +629,8 @@ def build_reply_voice_hint(backend: str, voice_with_text: bool) -> str:
             "英语陪练模式：语音由英语陪练插件自动按配置发送；"
             "调用本工具时不要填写 attach_voice，也不要选择 plugin_options 里的语音扩展。"
         )
+    if explicit_voice_off:
+        return "英语陪练模式：当前已关闭语音，请只发文字，不要填写 attach_voice 或语音扩展。"
     return ""
 
 

@@ -310,9 +310,22 @@ class EnglishPracticePlugin(MaiBotPlugin):
             self._voice_error = "暂未读取到语音插件音色列表，请稍后重新打开设置。"
             LOGGER.debug("读取语音插件音色列表失败：%s", exc)
             return False
+        raw_items = list(extract_voice_catalog(result))
+        if "maimai-tts" in catalog_api.lower() or catalog_api.lower().endswith(".tts_voices"):
+            try:
+                preset_result = await self.ctx.call_capability(
+                    "api.call",
+                    timeout_ms=10000,
+                    api_name=catalog_api,
+                    version="1",
+                    args={"source": "preset"},
+                )
+                raw_items.extend(extract_voice_catalog(preset_result))
+            except Exception as exc:
+                LOGGER.debug("读取预设音色列表失败：%s", exc)
         catalog: list[dict[str, str]] = []
         seen: set[str] = set()
-        for item in extract_voice_catalog(result):
+        for item in raw_items:
             voice_id = item["voice_id"]
             if not VOICE_ID_PATTERN.fullmatch(voice_id) or voice_id in seen:
                 continue
@@ -1276,7 +1289,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
 
     def _skip_replyer(self, reply_has_voice: bool | None = None) -> bool:
         """英语模式是否走 english_say 直发链路（内置语音合成需要在回复链路里由 reply 附带语音）。"""
-        if not bool(self._plugin_setting("skip_replyer", True)):
+        if not bool(self._plugin_setting("skip_replyer", False)):
             return False
         return self._effective_voice_backend(reply_has_voice) != "builtin"
 
@@ -1714,12 +1727,17 @@ class EnglishPracticePlugin(MaiBotPlugin):
             backend=backend,
             voice_with_text=bool(self._plugin_setting("voice_with_text", True)),
             correct_first=bool(self._plugin_setting("correct_first", True)),
+            explicit_voice_off=(self._voice_backend_mode() == "off"),
         )
 
     def _reply_voice_hint(self, backend: str | None = None) -> str:
         if backend is None:
             backend = self._effective_voice_backend()
-        return build_reply_voice_hint(backend, bool(self._plugin_setting("voice_with_text", True)))
+        return build_reply_voice_hint(
+            backend,
+            bool(self._plugin_setting("voice_with_text", True)),
+            explicit_voice_off=(self._voice_backend_mode() == "off"),
+        )
 
     def _replyer_english_prompt(self, stream_id: str = "", proactive: bool = False) -> str:
         score: float | None = None

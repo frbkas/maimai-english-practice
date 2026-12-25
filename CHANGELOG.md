@@ -7,7 +7,9 @@
 - WebUI 会话下拉框与顶部标签改为显示群名或好友昵称，并新增当前语音状态徽章。
 - WebUI 首次无记录时在顶部展示「3 步开始」引导卡片，并说明群聊整群生效与退出方式。
 - 自动从旧插件目录 `data/plugins/english.practice` 复制迁移练习数据（只复制不删除旧文件）。
-- 设置项去掉 Replyer 等内部术语（`skip_replyer` 显示为「英文直发模式（推荐）」），并优化报告失败提示。
+- 设置项去掉 Replyer 等内部术语（`skip_replyer` 默认改为 `false`，显示为「英文直发模式（进阶）」），优先走 MaiBot 标准回复链路以兼容表情包、引用回复、人设润色及 `@ReplyExtension` 等生态插件，并保留为可选提速开关；同时优化报告失败提示。
+- 修复标准回复链路下 `voice_backend = "auto"` 未探测到公开语音 API 时误禁 `@ReplyExtension` 语音扩展的问题。
+- 适配 `WhiteCloudOL.maimai-tts-plugin` 的 `tts_voices` 预设音色拉取（合并 `saved` 与 `preset`），避免未收藏音色时音色下拉为空。
 - 修复首次聊天前误报未检测到 MaiBot 内置语音合成的问题。
 - 重写并润色 `README.md`，突出核心特点与零门槛上手说明。
 - 从文档与面向用户的提示中移除本地私有插件引用。

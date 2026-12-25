@@ -119,7 +119,7 @@ def _make_plugin(tmp_dir: Path, **settings):
     plugin = PKG.plugin.EnglishPracticePlugin()
     defaults = {
         "enabled": True,
-        "skip_replyer": True,
+        "skip_replyer": False,
         "voice_backend": "auto",
         "voice_api": "",
         "voice_api_kind": "auto",
@@ -345,7 +345,7 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_proactive_clearing_and_pruning(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            p = _make_plugin(Path(tmp))
+            p = _make_plugin(Path(tmp), skip_replyer=True)
             p._set_active("s1", True)
             tools = [
                 {"function": {"name": "reply", "description": "reply", "parameters": {"properties": {}}}},
@@ -523,6 +523,59 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             p._builtin_tts_hint = None
             schema = p.get_webui_config_schema()
             self.assertIn("开始聊天后", schema["sections"]["plugin"]["fields"]["voice_backend"]["hint"])
+            await p.on_unload()
+
+    async def test_default_reply_mode_preserves_reply_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), voice_backend="auto")
+            p._set_active("s1", True)
+            p._api_catalog = []
+            tools = [
+                {"function": {"name": "reply", "description": "reply", "parameters": {"properties": {"plugin_options": {"type": "object", "description": ""}}}}},
+                {"function": {"name": "english_say", "description": "say", "parameters": {"properties": {}}}},
+            ]
+            hist = [
+                {"item_type": "SystemMessageItem", "parts": [{"type": "text", "text": "sys"}]},
+                {"item_type": "UserMessageItem", "parts": [{"type": "text", "text": "<message>hi</message>"}]},
+            ]
+            res = p._planner_before_request({"session_id": "s1", "items": hist, "tool_definitions": tools})
+            tool_names = [PKG.prompts.tool_name(t) for t in res["modified_kwargs"]["tool_definitions"]]
+            self.assertIn("reply", tool_names)
+            self.assertNotIn("english_say", tool_names)
+            sys_text = "\n".join(part["text"] for part in res["modified_kwargs"]["items"][0]["parts"])
+            self.assertIn("plugin_options", sys_text)
+            self.assertNotIn("本轮只发文字回复，不发送语音", sys_text)
+
+            p_off = _make_plugin(Path(tmp), voice_backend="off")
+            p_off._set_active("s1", True)
+            res_off = p_off._planner_before_request({"session_id": "s1", "items": hist, "tool_definitions": tools})
+            sys_text_off = "\n".join(part["text"] for part in res_off["modified_kwargs"]["items"][0]["parts"])
+            self.assertIn("当前已关闭语音", sys_text_off)
+            await p_off.on_unload()
+            await p.on_unload()
+
+    async def test_maimai_tts_voices_merges_preset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), voice_backend="plugin")
+            api_list = [
+                {"full_name": "WhiteCloudOL.maimai-tts-plugin.tts_simple", "plugin_id": "WhiteCloudOL.maimai-tts-plugin", "name": "tts_simple", "description": "语音合成"},
+                {"full_name": "WhiteCloudOL.maimai-tts-plugin.tts_voices", "plugin_id": "WhiteCloudOL.maimai-tts-plugin", "name": "tts_voices", "description": "音色列表"},
+            ]
+
+            async def fake_cap(name, **kwargs):
+                if name == "api.list":
+                    return api_list
+                if name == "api.call":
+                    args = kwargs.get("args") or {}
+                    if args.get("source") == "preset":
+                        return {"ok": True, "voices": [{"id": "en_preset_1", "name": "English Clear", "language": "en"}]}
+                    return {"ok": True, "voices": []}
+                return []
+
+            p.ctx.call_capability = fake_cap
+            ok = await p._refresh_voice_choices_once()
+            self.assertTrue(ok)
+            self.assertEqual([item["voice_id"] for item in p._voice_choices], ["en_preset_1"])
             await p.on_unload()
 
 

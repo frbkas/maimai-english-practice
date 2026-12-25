@@ -65,15 +65,15 @@ class EnglishPracticeSection(PluginConfigBase):
     )
     voice_with_text: bool = Field(
         default=True,
-        description="开启：先发英文文字再发语音，方便对照阅读。关闭：只发语音练盲听（有纠错时仍会发纠错文字，方便看清改了哪里）。",
+        description="开启：先发英文文字再发语音，方便对照阅读。关闭：只发语音练盲听（有纠错时仍会发纠错文字，方便看清改了哪里）。注：使用 MaiBot 内置语音合成时可直接盲听；使用语音插件时需同时开启「英文直发模式」才会隐藏正文文字。",
         json_schema_extra={"label": "发语音时附带文字", "group": "语音设置"},
     )
 
     # ── 高级适配 ──
     skip_replyer: bool = Field(
-        default=True,
-        description="开启（推荐）：麦麦想好后直接发出英文，回复更快、英语更地道，并支持英语专用音色和语速。关闭：英文回复也会经过平时的回复润色，更贴近平时人设口吻，但稍慢。使用 MaiBot 内置语音合成时会自动改用普通回复方式。",
-        json_schema_extra={"label": "英文直发模式（推荐）", "group": "高级适配"},
+        default=False,
+        description="关闭（默认，推荐）：走 MaiBot 标准回复链路，完整兼容表情包、引用回复、人设润色及各类扩展插件。开启（进阶提速）：跳过普通回复润色直接发英文，回复更快、英语更地道，并支持语音插件纯语音盲听；但英语模式下会绕过依赖回复链路的插件。使用 MaiBot 内置语音合成时会自动走标准回复方式。",
+        json_schema_extra={"label": "英文直发模式（进阶）", "group": "高级适配"},
     )
     voice_api: str = Field(
         default="",
