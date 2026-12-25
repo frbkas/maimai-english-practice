@@ -43,7 +43,7 @@
   "display": {
     "icon": {
       "type": "local",
-      "value": "assets/icon.svg",
+      "value": "assets/icon.png",
       "fallback": "languages"
     }
   },

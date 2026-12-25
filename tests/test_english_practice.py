@@ -554,6 +554,8 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue((PLUGIN_DIR / manifest["changelog"]).is_file())
         self.assertTrue((PLUGIN_DIR / "LICENSE").is_file())
         self.assertTrue((PLUGIN_DIR / "config.example.toml").is_file())
+        icon_path = PLUGIN_DIR / manifest["display"]["icon"]["value"]
+        self.assertTrue(icon_path.is_file())
 
         webui = json.loads((PLUGIN_DIR / "webui.json").read_text(encoding="utf-8"))
         self.assertEqual(webui["schema_version"], 2)
