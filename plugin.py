@@ -1,4 +1,4 @@
-"""学英语：英语陪练模式插件。"""
+"""和麦麦一起学英语：英语陪练模式插件。"""
 
 from __future__ import annotations
 
@@ -90,6 +90,7 @@ from .state import (
 )
 from .voice_backend import (
     VoiceApiSpec,
+    all_known_voice_reply_extensions,
     build_api_args,
     build_voice_api_spec,
     discover_voice_apis,
@@ -99,6 +100,7 @@ from .voice_backend import (
     extract_voice_catalog,
     find_audio_fetch_api,
     find_voice_catalog_api,
+    lookup_api_version,
     normalize_result_payload,
     parse_param_map,
 )
@@ -298,12 +300,13 @@ class EnglishPracticePlugin(MaiBotPlugin):
             self._voice_choices = []
             self._voice_error = "" if spec is None else "所选语音插件未提供音色列表，可手动填写音色 ID。"
             return True
+        catalog_version = lookup_api_version(self._api_catalog, catalog_api)
         try:
             result = await self.ctx.call_capability(
                 "api.call",
                 timeout_ms=10000,
                 api_name=catalog_api,
-                version="1",
+                version=catalog_version,
                 args={},
             )
         except Exception as exc:
@@ -312,17 +315,18 @@ class EnglishPracticePlugin(MaiBotPlugin):
             return False
         raw_items = list(extract_voice_catalog(result))
         if "maimai-tts" in catalog_api.lower() or catalog_api.lower().endswith(".tts_voices"):
-            try:
-                preset_result = await self.ctx.call_capability(
-                    "api.call",
-                    timeout_ms=10000,
-                    api_name=catalog_api,
-                    version="1",
-                    args={"source": "preset"},
-                )
-                raw_items.extend(extract_voice_catalog(preset_result))
-            except Exception as exc:
-                LOGGER.debug("读取预设音色列表失败：%s", exc)
+            for extra_args in ({"source": "preset"}, {"source": "account", "refresh": False}):
+                try:
+                    extra_result = await self.ctx.call_capability(
+                        "api.call",
+                        timeout_ms=10000,
+                        api_name=catalog_api,
+                        version=catalog_version,
+                        args=extra_args,
+                    )
+                    raw_items.extend(extract_voice_catalog(extra_result))
+                except Exception as exc:
+                    LOGGER.debug("读取 %s 音色列表失败：%s", extra_args.get("source"), exc)
         catalog: list[dict[str, str]] = []
         seen: set[str] = set()
         for item in raw_items:
@@ -1080,7 +1084,16 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if len(report_text) > 1600:
             report_text = report_text[:1600].rstrip() + "…"
         if suggested_score is not None:
-            self._apply_report_score(stream_id, suggested_score, sample_limited)
+            last_line = str(best_collected["lines"][-1]) if best_collected.get("lines") else ""
+            sample_fingerprint = f"{window_label}|{message_count}|{word_count}|{last_line[:120]}"
+            prev_report = self._get_report(stream_id)
+            prev_fp = str(prev_report.get("sample_fingerprint") or "").strip()
+            should_apply = (sample_fingerprint != prev_fp) if prev_fp else (prev_report.get("suggested_score") is None)
+            if should_apply:
+                self._apply_report_score(stream_id, suggested_score, sample_limited)
+        else:
+            last_line = str(best_collected["lines"][-1]) if best_collected.get("lines") else ""
+            sample_fingerprint = f"{window_label}|{message_count}|{word_count}|{last_line[:120]}"
         entry = {
             "generated_at": end_ts,
             "window_start": start_ts,
@@ -1091,6 +1104,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             "english_word_count": word_count,
             "sample_limited": sample_limited,
             "suggested_score": suggested_score,
+            "sample_fingerprint": sample_fingerprint,
             "report": report_text,
         }
         self._report = entry
@@ -1342,7 +1356,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
     async def handle_english_mode_start(self, stream_id: str = "", **kwargs: Any) -> dict[str, Any]:
         del kwargs
         if not bool(self._plugin_setting("enabled", True)):
-            return {"success": False, "error": "学英语插件已停用。"}
+            return {"success": False, "error": "和麦麦一起学英语插件已停用。"}
         stream_id = str(stream_id or "").strip()
         if not stream_id:
             return {"success": False, "error": "缺少当前会话，无法开启英语模式。"}
@@ -1383,13 +1397,14 @@ class EnglishPracticePlugin(MaiBotPlugin):
         """按块读取语音插件返回的音频引用，解码拼接原始字节后再编码为完整 base64 音频。"""
         offset = 0
         audio_bytes = bytearray()
+        fetch_version = lookup_api_version(self._api_catalog, fetch_api)
         for _ in range(AUDIO_FETCH_MAX_ROUNDS):
             try:
                 result = await self.ctx.call_capability(
                     "api.call",
                     timeout_ms=120000,
                     api_name=fetch_api,
-                    version="1",
+                    version=fetch_version,
                     args={"audio_id": audio_ref, "offset": offset, "limit": AUDIO_FETCH_CHUNK_LIMIT},
                 )
             except Exception as exc:
@@ -1484,7 +1499,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
         stream_id = str(stream_id or kwargs.get("stream_id") or kwargs.get("session_id") or "").strip()
         group_id = str(group_id or kwargs.get("group_id") or "").strip()
         if not bool(self._plugin_setting("enabled", True)):
-            return {"success": False, "outcome": "failed", "error": "学英语插件已停用。", "stop_after_execution": False}
+            return {"success": False, "outcome": "failed", "error": "和麦麦一起学英语插件已停用。", "stop_after_execution": False}
         if not stream_id:
             return {"success": False, "outcome": "failed", "error": "缺少当前会话，无法发送英语回复。", "stop_after_execution": False}
         pending_ts = self._direct_say_pending.get(stream_id, 0.0)
@@ -1557,25 +1572,16 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 LOGGER.warning("english_say 正文文字发送失败，继续尝试语音：%s", reply_text_error)
 
         api_with_text = voice_with_text and not correction_text and spec.kind == "send"
-        effective_instruct = "" if spec.supports_language else instruct
         try:
-            args = build_api_args(
+            api_result = await self._call_voice_api_with_speed_fallback(
                 spec,
                 stream_id=stream_id,
                 text=speech_text,
                 with_text=api_with_text,
-                instruct=effective_instruct,
+                instruct=instruct,
                 voice=voice_override,
                 speed=float(speed_value),
-                language="en",
-                scope="group" if group_id else "c2c",
-            )
-            api_result = await self.ctx.call_capability(
-                "api.call",
-                timeout_ms=120000,
-                api_name=spec.api_name,
-                version="1",
-                args=args,
+                group_id=group_id,
             )
             api_error = ""
         except Exception as exc:
@@ -1585,11 +1591,12 @@ class EnglishPracticePlugin(MaiBotPlugin):
 
         if isinstance(api_result, dict) and spec.kind == "send":
             ok, payload, parsed_error = normalize_result_payload(api_result)
+            nested_failed = self._send_receipt_failed(payload)
             api_sent_text = payload.get("sent_text") is True
             api_sent_voice = payload.get("sent_voice") is True
             explicit_flags = ("sent_text" in payload) or ("sent_voice" in payload)
             sent_text = reply_text_sent or api_sent_text
-            if ok is True and not explicit_flags:
+            if ok is True and not nested_failed and not explicit_flags:
                 sent_voice = True
                 sent_text = reply_text_sent or api_with_text
                 level = self._apply_requested_difficulty(stream_id, difficulty)
@@ -1603,7 +1610,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                     "difficulty": level["score"],
                     "stop_after_execution": True,
                 }
-            if ok is True and (sent_text or api_sent_voice):
+            if ok is True and not nested_failed and (sent_text or api_sent_voice):
                 level = self._apply_requested_difficulty(stream_id, difficulty)
                 LOGGER.info(
                     "english_say 已发送: stream=%s sent_correction=%s sent_text=%s sent_voice=%s",
@@ -1615,7 +1622,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                     "difficulty": level["score"],
                     "stop_after_execution": True,
                 }
-            if api_sent_text or api_sent_voice:
+            if not nested_failed and (api_sent_text or api_sent_voice):
                 level = self._apply_requested_difficulty(stream_id, difficulty)
                 LOGGER.warning("english_say 语音插件 API 返回异常但已有内容发出：%s", parsed_error or payload.get("error"))
                 return {
@@ -1624,7 +1631,10 @@ class EnglishPracticePlugin(MaiBotPlugin):
                     "difficulty": level["score"],
                     "stop_after_execution": True,
                 }
-            api_error = parsed_error or str(payload.get("error") or "语音插件 API 返回失败")
+            if nested_failed:
+                api_error = parsed_error or "语音发送回执未确认"
+            else:
+                api_error = parsed_error or str(payload.get("error") or "语音插件 API 返回失败")
         elif isinstance(api_result, dict) and spec.kind == "synth":
             audio_base64, audio_error = await self._resolve_synth_audio(spec, api_result)
             if audio_base64:
@@ -1707,6 +1717,133 @@ class EnglishPracticePlugin(MaiBotPlugin):
             report_summary=report_summary,
         )
 
+    @staticmethod
+    def _send_receipt_failed(payload: Mapping[str, Any]) -> bool:
+        """检查嵌套的 send 回执（如 maimai-tts-plugin output=send 的 data.send.sent）。"""
+        nested_send = payload.get("send")
+        return isinstance(nested_send, Mapping) and nested_send.get("sent") is False
+
+    @staticmethod
+    def _is_voice_param_error(text: str) -> bool:
+        lowered = str(text or "").lower()
+        return any(
+            token in lowered
+            for token in (
+                "invalid_parameter",
+                "unexpected keyword",
+                "got an unexpected",
+                "unknown parameter",
+                "unknown argument",
+                "typeerror",
+                "speed",
+                "参数",
+            )
+        )
+
+    @classmethod
+    def _voice_call_param_error_text(cls, result: Any, exc: Exception | None) -> str:
+        if exc is not None:
+            text = str(exc) or type(exc).__name__
+            return text if cls._is_voice_param_error(text) else ""
+        if isinstance(result, Mapping):
+            ok, _, err_text = normalize_result_payload(result)
+            if ok is False:
+                raw_err = result.get("error")
+                err_code = str(raw_err.get("code") or "") if isinstance(raw_err, Mapping) else ""
+                err_blob = f"{err_code} {err_text}".strip()
+                if cls._is_voice_param_error(err_blob):
+                    return err_text or err_code or "参数不兼容"
+        return ""
+
+    async def _call_voice_api_with_speed_fallback(
+        self,
+        spec: VoiceApiSpec,
+        *,
+        stream_id: str,
+        text: str,
+        with_text: bool,
+        instruct: str,
+        voice: str,
+        speed: float,
+        group_id: str,
+    ) -> Any:
+        """调用语音插件 API；遇到参数不兼容时依次回退原速、再精简为最小必需参数重试。"""
+        effective_instruct = "" if spec.supports_language else instruct
+        scope = "group" if group_id else "c2c"
+        version = spec.version or "1"
+
+        async def _invoke(call_args: dict[str, Any]) -> tuple[Any, Exception | None]:
+            try:
+                res = await self.ctx.call_capability(
+                    "api.call",
+                    timeout_ms=120000,
+                    api_name=spec.api_name,
+                    version=version,
+                    args=call_args,
+                )
+                return res, None
+            except Exception as exc:
+                return None, exc
+
+        current_args = build_api_args(
+            spec,
+            stream_id=stream_id,
+            text=text,
+            with_text=with_text,
+            instruct=effective_instruct,
+            voice=voice,
+            speed=float(speed),
+            language="en",
+            scope=scope,
+        )
+        result, last_exc = await _invoke(current_args)
+
+        err_reason = self._voice_call_param_error_text(result, last_exc)
+        if err_reason and spec.supports_speed and abs(float(speed) - 1.0) > 1e-6:
+            retry_args = build_api_args(
+                spec,
+                stream_id=stream_id,
+                text=text,
+                with_text=with_text,
+                instruct=effective_instruct,
+                voice=voice,
+                speed=1.0,
+                language="en",
+                scope=scope,
+            )
+            if retry_args != current_args:
+                LOGGER.warning(
+                    "语音接口 %s 不支持语速参数 %.2f（%s），自动回退原速重试",
+                    spec.api_name, float(speed), err_reason,
+                )
+                current_args = retry_args
+                result, last_exc = await _invoke(current_args)
+                err_reason = self._voice_call_param_error_text(result, last_exc)
+
+        if err_reason:
+            minimal_args = build_api_args(
+                spec,
+                stream_id=stream_id,
+                text=text,
+                with_text=with_text,
+                instruct="",
+                voice="",
+                speed=1.0,
+                language="",
+                scope=scope,
+                minimal=True,
+            )
+            if minimal_args != current_args:
+                LOGGER.warning(
+                    "语音接口 %s 参数不兼容（%s），自动精简为最小必需参数重试",
+                    spec.api_name, err_reason,
+                )
+                result, last_exc = await _invoke(minimal_args)
+
+        if last_exc is not None:
+            raise last_exc
+        return result
+
     def _english_mode_prompt(
         self,
         stream_id: str = "",
@@ -1719,7 +1856,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             skip_mode = self._skip_replyer()
         if backend is None:
             backend = self._effective_voice_backend()
-        difficulty_block = "" if (skip_mode and proactive) else self._difficulty_prompt_block(stream_id)
+        difficulty_block = "" if proactive else self._difficulty_prompt_block(stream_id)
         return build_english_mode_prompt(
             difficulty_block=difficulty_block,
             skip_mode=skip_mode,
@@ -1762,8 +1899,6 @@ class EnglishPracticePlugin(MaiBotPlugin):
         stream_id = str(kwargs.get("session_id") or kwargs.get("stream_id") or "").strip()
         active = enabled and self._is_active(stream_id)
         modified: dict[str, Any] = {}
-        if active:
-            self._mark_practice_day(stream_id)
 
         items = kwargs.get("items")
         tool_definitions = kwargs.get("tool_definitions")
@@ -1776,10 +1911,13 @@ class EnglishPracticePlugin(MaiBotPlugin):
             self._builtin_tts_hint = reply_has_voice
         backend = self._effective_voice_backend(reply_has_voice) if active else "off"
         skip_mode = active and self._skip_replyer(reply_has_voice)
+        proactive_turn = active and is_proactive_turn(items)
+        if active and not proactive_turn:
+            self._mark_practice_day(stream_id)
         # 主动任务轮（MaiWeave 生活跟进 / 没话找话等）：MaiWeave 只认 reply 作为发言工具，
         # 且会把它白名单外的调用改写成 wait 或丢弃；因此本轮沿用 reply + Replyer 英语链路，
         # 不把 english_say 塞回去，避免发出去了但回执被记成「选择沉默」而重复触发。
-        proactive_reply_mode = skip_mode and reply_available and is_proactive_turn(items)
+        proactive_reply_mode = skip_mode and reply_available and proactive_turn
         say_available = isinstance(tool_definitions, list) and any(
             _tool_name(definition) == SAY_TOOL for definition in tool_definitions
         )
@@ -1795,7 +1933,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 }
         elif stream_id:
             self._direct_say_pending.pop(stream_id, None)
-        if proactive_reply_mode and stream_id:
+        if proactive_turn and stream_id:
             now = time.time()
             self._proactive_streams[stream_id] = now
             if len(self._proactive_streams) > 32:
@@ -1854,7 +1992,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                     sys_item = dict(new_items[sys_index])
                     parts = list(sys_item.get("parts") or [])
                     prompt = self._english_mode_prompt(
-                        stream_id, proactive=proactive_reply_mode, skip_mode=skip_mode, backend=backend
+                        stream_id, proactive=proactive_turn, skip_mode=skip_mode, backend=backend
                     )
                     parts.append({"type": "text", "text": "\n\n" + prompt})
                     sys_item["parts"] = parts
@@ -1947,14 +2085,12 @@ class EnglishPracticePlugin(MaiBotPlugin):
             return {"modified_kwargs": {**kwargs, "output_items": converted}}
 
         backend = self._effective_voice_backend()
-        if backend in ("builtin", "plugin"):
-            spec = self._resolve_plugin_spec() if backend == "plugin" else None
-            known_ext = spec.reply_extension() if spec is not None else ""
+        if backend in ("builtin", "plugin") or self._voice_backend_mode() == "off":
             patched, changed = patch_reply_call_voice_args(
                 raw_items,
                 backend=backend,
                 voice_with_text=bool(self._plugin_setting("voice_with_text", True)),
-                known_extension=known_ext,
+                known_extensions=all_known_voice_reply_extensions(),
             )
             if changed:
                 return {"modified_kwargs": {**kwargs, "output_items": patched}}
@@ -1973,7 +2109,8 @@ class EnglishPracticePlugin(MaiBotPlugin):
         stream_id = str(kwargs.get("session_id") or kwargs.get("stream_id") or "").strip()
         if not (enabled and self._is_active(stream_id)):
             return {}
-        if not self._skip_replyer():
+        proactive = self._is_proactive_stream(stream_id)
+        if not self._skip_replyer() and not proactive:
             reply_tool_args = kwargs.get("reply_tool_args")
             difficulty = reply_tool_args.get("difficulty") if isinstance(reply_tool_args, dict) else None
             try:
@@ -1982,7 +2119,6 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 first_attempt = True
             if first_attempt:
                 self._apply_requested_difficulty(stream_id, difficulty)
-        proactive = self._is_proactive_stream(stream_id)
         extra_prompt = str(kwargs.get("extra_prompt") or "").strip()
         english_prompt = self._replyer_english_prompt(stream_id, proactive=proactive)
         combined = f"{extra_prompt}\n\n{english_prompt}" if extra_prompt else english_prompt
@@ -2019,7 +2155,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if isinstance(speed_value, bool) or not isinstance(speed_value, (int, float)):
             speed_value = 1.0
         try:
-            args = build_api_args(
+            api_result = await self._call_voice_api_with_speed_fallback(
                 spec,
                 stream_id=stream_id,
                 text=speech_text,
@@ -2027,15 +2163,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 instruct=instruct,
                 voice=voice_override,
                 speed=float(speed_value),
-                language="en",
-                scope="group" if group_id else "c2c",
-            )
-            api_result = await self.ctx.call_capability(
-                "api.call",
-                timeout_ms=120000,
-                api_name=spec.api_name,
-                version="1",
-                args=args,
+                group_id=group_id,
             )
         except Exception as exc:
             LOGGER.warning("英语模式 Replyer 补发语音调用失败: stream=%s err=%s", stream_id, exc)
@@ -2043,12 +2171,13 @@ class EnglishPracticePlugin(MaiBotPlugin):
 
         if isinstance(api_result, dict) and spec.kind == "send":
             ok, payload, parsed_error = normalize_result_payload(api_result)
-            if payload.get("sent_voice") is True or ok is True:
+            nested_failed = self._send_receipt_failed(payload)
+            if not nested_failed and (payload.get("sent_voice") is True or ok is True):
                 LOGGER.info("英语模式 Replyer 语音已发送: stream=%s", stream_id)
             else:
                 LOGGER.warning(
                     "英语模式 Replyer 语音未确认发送: stream=%s err=%s",
-                    stream_id, parsed_error or payload.get("error"),
+                    stream_id, parsed_error or payload.get("error") or ("嵌套 send 回执失败" if nested_failed else ""),
                 )
             return
         if isinstance(api_result, dict) and spec.kind == "synth":
@@ -2075,8 +2204,9 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 await asyncio.wait_for(event.wait(), timeout=10.0)
                 await asyncio.sleep(0.2)
             except asyncio.TimeoutError:
-                pass
-            if job.get("failed") or self._pending_reply_voice.get(stream_id) is not job:
+                LOGGER.debug("英语模式 Replyer 补发语音等待文字送达确认超时，已放弃补发: stream=%s", stream_id)
+                return
+            if job.get("failed") or not job.get("confirmed") or self._pending_reply_voice.get(stream_id) is not job:
                 return
             if not bool(self._plugin_setting("enabled", True)) or not self._is_active(stream_id):
                 return
@@ -2131,6 +2261,8 @@ class EnglishPracticePlugin(MaiBotPlugin):
             if not (enabled and self._is_active(stream_id)):
                 return {}
             response = str(kwargs.get("response") or "").strip()
+            if response and not self._api_catalog and self._voice_backend_mode() in ("auto", "plugin"):
+                await self._refresh_voice_choices_once()
             if response and self._effective_voice_backend() == "plugin":
                 spec = self._resolve_plugin_spec()
                 # 声明了 language 能力的语音插件（如部分多语种语音插件）按官网式语言切换发音；
@@ -2175,16 +2307,17 @@ class EnglishPracticePlugin(MaiBotPlugin):
 
             correct_first = bool(self._plugin_setting("correct_first", True))
             proactive = self._is_proactive_stream(stream_id)
+            first_quote = bool(raw_segments[0].get("quote_previous", False)) if isinstance(raw_segments[0], dict) else False
             if len(lines) >= 2 and correct_first and not proactive:
                 # 第一行纠错句单独成条并标记 is_correction=True，防止被主程序与正文合并；
                 # 其余英文正文合并为完整一条，避免从句中切碎。
                 new_segments = [
-                    {"text": lines[0], "separator": "", "quote_previous": False, "is_correction": True},
+                    {"text": lines[0], "separator": "", "quote_previous": first_quote, "is_correction": True},
                     {"text": "\n".join(lines[1:]), "separator": "", "quote_previous": False, "is_correction": False},
                 ]
             else:
                 new_segments = [
-                    {"text": "\n".join(lines), "separator": "", "quote_previous": False, "is_correction": False},
+                    {"text": "\n".join(lines), "separator": "", "quote_previous": first_quote, "is_correction": False},
                 ]
 
             job = self._pending_reply_voice.get(stream_id)

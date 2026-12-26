@@ -292,8 +292,12 @@ def patch_reply_call_voice_args(
     backend: str,
     voice_with_text: bool,
     known_extension: str = "",
+    known_extensions: tuple[str, ...] | list[str] | set[str] = (),
 ) -> tuple[list[Any], bool]:
     """在走 Replyer 的 reply 工具调用里兜底修正语音参数，防止内置语音漏发或插件语音双发。"""
+    ext_names: set[str] = {str(ext).strip() for ext in known_extensions if str(ext).strip()}
+    if known_extension and str(known_extension).strip():
+        ext_names.add(str(known_extension).strip())
     changed = False
     patched_items: list[Any] = []
     for item in raw_items:
@@ -332,17 +336,21 @@ def patch_reply_call_voice_args(
                 args["attach_voice"] = desired
                 item_changed = True
             opts = args.get("plugin_options")
-            if known_extension and isinstance(opts, dict) and known_extension in opts:
-                opts.pop(known_extension, None)
-                item_changed = True
-        elif backend == "plugin":
+            if ext_names and isinstance(opts, dict):
+                for ext in ext_names:
+                    if ext in opts:
+                        opts.pop(ext, None)
+                        item_changed = True
+        elif backend in ("plugin", "off"):
             if "attach_voice" in args and args.get("attach_voice"):
                 args.pop("attach_voice", None)
                 item_changed = True
             opts = args.get("plugin_options")
-            if known_extension and isinstance(opts, dict) and known_extension in opts:
-                opts.pop(known_extension, None)
-                item_changed = True
+            if ext_names and isinstance(opts, dict):
+                for ext in ext_names:
+                    if ext in opts:
+                        opts.pop(ext, None)
+                        item_changed = True
 
         if item_changed:
             new_call = dict(call)
@@ -581,6 +589,30 @@ def build_english_mode_prompt(
             "- 退出：当对方明确表示不想继续练英语、要结束或恢复正常聊天时，调用 "
             f"{STOP_TOOL} 工具退出；如果只是聊新话题，继续用英文陪练，不要退出。"
         )
+        return "\n".join(lines)
+    if proactive:
+        lines = [
+            "【英语陪练模式】",
+            "- 现在处于英语陪练模式：全程用自然、简短的英文和对方交流。",
+            "- 本轮是插件发起的主动任务（没有新的用户消息）：照常通过 reply 工具用英文开口。",
+            "- 主动任务不需要检查或纠正对方之前的英文，也不要输出纠错句，直接表达本轮想主动说的事。",
+        ]
+        if backend == "builtin":
+            voice_mode = "with_text" if voice_with_text else "voice_only"
+            lines.append(
+                f'- 语音要求：调用 reply 时请设置 attach_voice 为 "{voice_mode}"'
+                f'（{"先发文字，再发语音" if voice_with_text else "只发语音，不发文字"}）；'
+                "不要填写 plugin_options 里的语音扩展。"
+            )
+        elif backend == "plugin":
+            lines.append(
+                "- 语音要求：本轮文字发出后由英语陪练插件自动按当前音色与语速补发语音；"
+                "调用 reply 时不要填写内置 attach_voice，也不要选择 plugin_options 里的语音扩展。"
+            )
+        elif explicit_voice_off:
+            lines.append("- 语音要求：当前已关闭语音，本轮只发文字回复，不要填写 attach_voice 或语音扩展。")
+        else:
+            lines.append("- 语音要求：若当前提供了语音扩展（plugin_options），可按平时习惯自行决定是否启用；否则只发文字回复。")
         return "\n".join(lines)
     lines = [
         "【英语陪练模式】",

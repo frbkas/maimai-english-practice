@@ -73,6 +73,7 @@ def normalize_report_entry(raw: Any, fallback_stream_id: str = "") -> dict[str, 
         "english_word_count": word_count,
         "sample_limited": bool(raw.get("sample_limited")),
         "suggested_score": suggested_score,
+        "sample_fingerprint": str(raw.get("sample_fingerprint") or "").strip(),
         "report": report_text[:1600],
     }
 
@@ -161,12 +162,19 @@ def collect_english_messages(
         key: f"用户{chr(65 + idx)}" if idx < 26 else f"用户{idx + 1}"
         for idx, key in enumerate(distinct_speakers)
     }
+    distinct_dates = {
+        datetime.fromtimestamp(item["timestamp"]).date()
+        for item in extracted
+        if item["timestamp"] is not None
+    }
+    multi_day = (end_ts - start_ts) > 26 * 3600 or len(distinct_dates) > 1
+    stamp_fmt = "%m-%d %H:%M" if multi_day else "%H:%M"
     selected = extracted[-REPORT_MAX_MESSAGES:]
     lines: list[str] = []
     total_chars = 0
     for item in reversed(selected):
         timestamp = item["timestamp"]
-        stamp = datetime.fromtimestamp(timestamp).strftime("%H:%M") if timestamp else ""
+        stamp = datetime.fromtimestamp(timestamp).strftime(stamp_fmt) if timestamp else ""
         speaker = speaker_labels.get(item["speaker"], "用户") if multi_speaker else "用户"
         line = f"[{stamp}] {speaker}: {item['text']}" if stamp else f"{speaker}: {item['text']}"
         if len(line) > 1000:

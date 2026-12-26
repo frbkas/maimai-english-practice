@@ -29,13 +29,30 @@ DEFAULT_PARAM_MAP: dict[str, str] = {
 
 # 兼容部分私有部署的语音插件，对其他用户无影响。
 # 已知语音插件在回复链路里自带的 ReplyExtension；没有对应扩展的插件只能走 english_say 或内置语音。
-REPLY_EXTENSION_BY_PLUGIN: dict[str, str] = {"dafeiyu.tts": "dafeiyu.tts.voice"}
+REPLY_EXTENSION_BY_PLUGIN: dict[str, tuple[str, ...]] = {
+    "WhiteCloudOL.maimai-tts-plugin": (
+        "WhiteCloudOL.maimai-tts-plugin.voice_reply",
+        "WhiteCloudOL.maimai-tts-plugin.probability_tts",
+    ),
+    "dafeiyu.tts": ("dafeiyu.tts.voice",),
+}
+
+
+def all_known_voice_reply_extensions() -> tuple[str, ...]:
+    """返回所有已知语音插件的 ReplyExtension 名称（去重保序）。"""
+    seen: list[str] = []
+    for names in REPLY_EXTENSION_BY_PLUGIN.values():
+        for name in names:
+            if name and name not in seen:
+                seen.append(name)
+    return tuple(seen)
+
 
 # 兼容部分私有部署的语音插件，对其他用户无影响。
 _KNOWN_SPEED_PLUGINS = ("dafeiyu.tts",)
 
 _ADAPTER_PLUGIN_RE = re.compile(
-    r"(adapter|napcat|onebot|qq_official|telegram|weixin|discord|snowluma)", re.IGNORECASE
+    r"(adapter|napcat|onebot|qq_official|telegram|weixin|discord)", re.IGNORECASE
 )
 _VOICE_HINT_RE = re.compile(
     r"(tts|text[_-]?to[_-]?speech|speech|synthesi[sz]e|speak|voice|语音|朗读|配音|合成)", re.IGNORECASE
@@ -51,7 +68,7 @@ _SPEAK_LIKE_RE = re.compile(
 _UTILITY_NAME_RE = re.compile(
     r"(status|catalog|describe|validate|analy[sz]e|get_audio|send_audio|audio_list|job|submit|cancel|"
     r"config|setting|enable|disable|refresh|reload|check|test|help|list_|get_|set_|delete_|mark_|clear_|"
-    r"fetch_|query_|search_|reader_|panel|report|history|start|stop|pause|resume|screenshot|pick_file)",
+    r"fetch_|query_|search_|reader_|(?:^|[._-])is_|panel|report|history|start|stop|pause|resume|screenshot|pick_file)",
     re.IGNORECASE,
 )
 _SYNTH_NAME_RE = re.compile(
@@ -76,6 +93,31 @@ def api_full_name(entry: Mapping[str, Any]) -> str:
     if plugin_id and name:
         return f"{plugin_id}.{name}"
     return name
+
+
+def api_version(entry: Mapping[str, Any] | None) -> str:
+    """读出 API 的版本号，缺失时默认返回 "1"。"""
+    if not isinstance(entry, Mapping):
+        return "1"
+    return _text(entry.get("version")) or "1"
+
+
+def lookup_api_version(api_entries: list[Any] | None, api_name: str) -> str:
+    """在 api.list 结果中查找指定 API 的版本号，未找到时默认返回 "1"。"""
+    target = _text(api_name)
+    if not target:
+        return "1"
+    for entry in api_entries or []:
+        if not isinstance(entry, Mapping):
+            continue
+        if api_full_name(entry) == target:
+            return api_version(entry)
+    for entry in api_entries or []:
+        if not isinstance(entry, Mapping):
+            continue
+        if _entry_name(entry) == target:
+            return api_version(entry)
+    return "1"
 
 
 def _entry_name(entry: Mapping[str, Any]) -> str:
@@ -182,6 +224,7 @@ def discover_voice_apis(api_entries: list[Any] | None, own_plugin_id: str = "") 
                 "full_name": full_name,
                 "name": name,
                 "plugin_id": plugin_id,
+                "version": api_version(entry),
                 "description": desc,
                 "metadata": meta,
                 "score": score,
@@ -198,18 +241,24 @@ class VoiceApiSpec:
 
     api_name: str
     plugin_id: str = ""
+    version: str = "1"
     kind: str = "send"  # send: 插件自己发送；synth: 返回音频、由本插件发送
     supports_speed: bool = False
     supports_instruct: bool = True
     supports_voice: bool = True
     supports_language: bool = False
     supports_with_text: bool = False
+    supports_scope: bool = False
     param_map: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PARAM_MAP))
     wrap_key: str = ""
     fixed_args: dict[str, Any] = field(default_factory=dict)
 
+    def reply_extensions(self) -> tuple[str, ...]:
+        return REPLY_EXTENSION_BY_PLUGIN.get(self.plugin_id, ())
+
     def reply_extension(self) -> str:
-        return REPLY_EXTENSION_BY_PLUGIN.get(self.plugin_id, "")
+        exts = self.reply_extensions()
+        return exts[0] if exts else ""
 
 
 def _profile_for(plugin_id: str, full_name: str) -> str:
@@ -226,7 +275,12 @@ def _resolve_kind(requested: str, meta: Mapping[str, Any], name: str, desc: str)
     declared = _text(meta.get("speech_kind")).lower()
     if declared in ("send", "synth"):
         return declared
-    if _SYNTH_NAME_RE.search(name) or "audio_base64" in desc:
+    desc_lower = desc.lower()
+    if (
+        _SYNTH_NAME_RE.search(name)
+        or "audio_base64" in desc_lower
+        or ("base64" in desc_lower and ("audio" in desc_lower or "音频" in desc_lower or "语音" in desc_lower))
+    ):
         return "synth"
     return "send"
 
@@ -238,8 +292,8 @@ def _resolve_supports(meta: Mapping[str, Any], plugin_id: str) -> set[str]:
         if values:
             return values
     if plugin_id in _KNOWN_SPEED_PLUGINS:
-        return {"text", "voice", "instruct", "with_text", "speed"}
-    return {"text", "voice", "instruct"}
+        return {"text", "voice", "instruct", "with_text", "speed", "scope"}
+    return {"text", "voice"}
 
 
 def build_voice_api_spec(
@@ -248,6 +302,7 @@ def build_voice_api_spec(
     """根据 API 条目构造调用约定；内置已知插件的适配档案，其余走通用语义。"""
     full_name = api_full_name(entry)
     plugin_id = _text(entry.get("plugin_id")) or (full_name.rsplit(".", 1)[0] if "." in full_name else "")
+    version = api_version(entry)
     name = _entry_name(entry)
     desc = _text(entry.get("description"))
     meta = _metadata(entry)
@@ -255,60 +310,99 @@ def build_voice_api_spec(
     profile = _profile_for(plugin_id, full_name)
 
     if profile == "maimai_tts":
-        # 麦麦多平台TTS语音（WhiteCloudOL.maimai-tts-plugin）：tts_simple / tts_advanced 都可用 output=audio 拿音频引用，再按块读取。
-        simple_map = {"instruct": "style_hint", "voice": "voice_id", "with_text": "keep_text"}
+        # 麦麦多平台TTS语音（WhiteCloudOL.maimai-tts-plugin）：默认走 output=send，让对端按自身 delivery_format（默认 silk）完成 QQ 语音转码并投递；
+        # 仅在用户显式指定 voice_api_kind="synth" 时才拉取分块音频。
         requested = (kind or "auto").lower()
-        if requested == "send":
-            merged = {**DEFAULT_PARAM_MAP, **simple_map, "scope": "", **override}
+        is_advanced = "advanced" in name.lower()
+        if requested == "synth":
+            if is_advanced:
+                merged = {"voice": "voice_id", "instruct": "style_hint", "speed": "speed", **override}
+                return VoiceApiSpec(
+                    api_name=full_name,
+                    plugin_id=plugin_id,
+                    version=version,
+                    kind="synth",
+                    supports_speed=True,
+                    supports_instruct=True,
+                    supports_voice=True,
+                    supports_with_text=False,
+                    param_map=merged,
+                    wrap_key="request",
+                    fixed_args={"output": "audio", "delivery_format": "silk"},
+                )
+            merged = {"instruct": "style_hint", "voice": "voice_id", **override}
             return VoiceApiSpec(
                 api_name=full_name,
                 plugin_id=plugin_id,
-                kind="send",
-                supports_speed=False,
-                supports_instruct=True,
-                supports_voice=True,
-                supports_with_text=True,
-                param_map=merged,
-                fixed_args={"output": "send"},
-            )
-        if "advanced" in name.lower():
-            merged = {"voice": "voice_id", "instruct": "style_hint", "speed": "speed", **override}
-            return VoiceApiSpec(
-                api_name=full_name,
-                plugin_id=plugin_id,
+                version=version,
                 kind="synth",
-                supports_speed=True,
+                supports_speed=False,
                 supports_instruct=True,
                 supports_voice=True,
                 supports_with_text=False,
                 param_map=merged,
-                wrap_key="request",
                 fixed_args={"output": "audio"},
             )
-        merged = {"instruct": "style_hint", "voice": "voice_id", **override}
+        if is_advanced:
+            merged = {
+                **DEFAULT_PARAM_MAP,
+                "instruct": "style_hint",
+                "voice": "voice_id",
+                "with_text": "keep_text",
+                "speed": "speed",
+                "scope": "",
+                **override,
+            }
+            return VoiceApiSpec(
+                api_name=full_name,
+                plugin_id=plugin_id,
+                version=version,
+                kind="send",
+                supports_speed=True,
+                supports_instruct=True,
+                supports_voice=True,
+                supports_with_text=True,
+                param_map=merged,
+                wrap_key="request",
+                fixed_args={"output": "send"},
+            )
+        merged = {
+            **DEFAULT_PARAM_MAP,
+            "instruct": "style_hint",
+            "voice": "voice_id",
+            "with_text": "keep_text",
+            "scope": "",
+            **override,
+        }
         return VoiceApiSpec(
             api_name=full_name,
             plugin_id=plugin_id,
-            kind="synth",
+            version=version,
+            kind="send",
             supports_speed=False,
             supports_instruct=True,
             supports_voice=True,
-            supports_with_text=False,
+            supports_with_text=True,
             param_map=merged,
-            fixed_args={"output": "audio"},
+            fixed_args={"output": "send"},
         )
 
     merged = {**DEFAULT_PARAM_MAP, **override}
     supports = _resolve_supports(meta, plugin_id)
+    for key in ("instruct", "speed", "language", "with_text", "scope", "voice"):
+        if key in override and _text(override[key]):
+            supports.add(key)
     return VoiceApiSpec(
         api_name=full_name,
         plugin_id=plugin_id,
+        version=version,
         kind=_resolve_kind(kind, meta, name, desc),
         supports_speed="speed" in supports,
         supports_instruct="instruct" in supports,
         supports_voice="voice" in supports,
         supports_language="language" in supports,
         supports_with_text="with_text" in supports,
+        supports_scope="scope" in supports,
         param_map=merged,
     )
 
@@ -341,21 +435,30 @@ def build_api_args(
     speed: float | None,
     language: str = "",
     scope: str = "c2c",
+    minimal: bool = False,
 ) -> dict[str, Any]:
     """按调用约定组装 api.call 的 args。"""
     speed_value = float(speed) if isinstance(speed, (int, float)) else 1.0
-    wants_speed = bool(spec.supports_speed and abs(speed_value - 1.0) > 1e-6)
+    wants_speed = bool(not minimal and spec.supports_speed and abs(speed_value - 1.0) > 1e-6)
 
     if spec.wrap_key:
         inner: dict[str, Any] = {**spec.fixed_args}
         text_key = spec.param_map.get("text", "text")
         if text_key:
             inner[text_key] = text
-        if spec.supports_voice and voice:
+        if spec.kind == "send":
+            stream_key = spec.param_map.get("stream_id", "stream_id")
+            if stream_key:
+                inner[stream_key] = stream_id
+            if spec.supports_with_text:
+                with_text_key = spec.param_map.get("with_text", "keep_text")
+                if with_text_key:
+                    inner[with_text_key] = bool(with_text)
+        if not minimal and spec.supports_voice and voice:
             voice_key = spec.param_map.get("voice", "voice_id")
             if voice_key:
                 inner[voice_key] = voice
-        if spec.supports_instruct and instruct:
+        if not minimal and spec.supports_instruct and instruct:
             instruct_key = spec.param_map.get("instruct", "style_hint")
             if instruct_key:
                 inner["control"] = {"mode": "auto", instruct_key: instruct}
@@ -366,19 +469,24 @@ def build_api_args(
         return {spec.wrap_key: inner}
 
     values: dict[str, Any] = {"text": text}
-    if spec.kind == "send":
-        values["stream_id"] = stream_id
-        values["scope"] = scope
-        if spec.supports_with_text:
-            values["with_text"] = bool(with_text)
-    if spec.supports_instruct and instruct:
-        values["instruct"] = instruct
-    if spec.supports_voice and voice:
-        values["voice"] = voice
-    if spec.supports_language and language:
-        values["language"] = language
-    if wants_speed:
-        values["speed"] = speed_value
+    if minimal:
+        if spec.kind == "send":
+            values["stream_id"] = stream_id
+    else:
+        if spec.kind == "send":
+            values["stream_id"] = stream_id
+            if spec.supports_scope:
+                values["scope"] = scope
+            if spec.supports_with_text:
+                values["with_text"] = bool(with_text)
+        if spec.supports_instruct and instruct:
+            values["instruct"] = instruct
+        if spec.supports_voice and voice:
+            values["voice"] = voice
+        if spec.supports_language and language:
+            values["language"] = language
+        if wants_speed:
+            values["speed"] = speed_value
 
     args: dict[str, Any] = {}
     for key, value in values.items():

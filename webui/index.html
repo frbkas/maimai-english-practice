@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>学英语 · 英语水平</title>
+<title>和麦麦一起学英语 · 英语水平</title>
 <style>
 :root { color-scheme: light dark; }
 html, body { margin: 0; padding: 0; background: transparent; }
@@ -33,6 +33,8 @@ html, body { margin: 0; padding: 0; background: transparent; }
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+html.dark { color-scheme: dark; }
+html.light, html[data-theme="light"] { color-scheme: light; }
 html.dark .english-page {
   --ep-accent: #d39a70;
   --ep-accent-contrast: #2a170d;
@@ -563,7 +565,7 @@ html.dark .english-page {
     </section>
 
     <!-- 近期英语水平观察 -->
-    <section class="ep-card ep-report-card" aria-label="英语水平观察">
+    <section id="report-card" class="ep-card ep-report-card" aria-label="英语水平观察">
       <div class="ep-card-head">
         <div class="ep-report-meta">
           <span class="ep-card-title">近期英语水平观察</span>
@@ -618,6 +620,7 @@ html.dark .english-page {
   const chartWrap = $("chart-wrap");
   const growthText = $("growth-text");
   const updatedText = $("updated-text");
+  const reportCard = $("report-card");
   const generateBtn = $("generate-btn");
   const reportSkeleton = $("report-skeleton");
   const reportText = $("report-text");
@@ -866,6 +869,7 @@ html.dark .english-page {
     const showSkeleton = !!panel.busy && !hasReport;
     reportSkeleton.hidden = !showSkeleton;
     welcomeCard.hidden = hasHistory;
+    reportCard.hidden = !hasHistory && !actionError && !panel.status_text;
     reportText.hidden = showSkeleton || !hasHistory;
     reportText.textContent = panel.report_text || "";
 
@@ -912,12 +916,14 @@ html.dark .english-page {
 
   async function runAction(name, payload) {
     if (!bridge || typeof bridge.action !== "function" || busyAction) return;
+    ++loadSeq;
     busyAction = true;
     actionError = "";
     updateStatus();
     updateButtons();
     try {
       const result = unwrap(await bridge.action(name, payload));
+      busyAction = false;
       if (result && Object.keys(result).length) render(result);
     } catch (error) {
       const detail = error && error.message ? String(error.message).trim() : "";

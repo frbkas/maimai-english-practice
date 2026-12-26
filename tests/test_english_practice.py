@@ -1,4 +1,4 @@
-"""学英语插件单元测试（仅依赖标准库 unittest；未安装 maibot_sdk 时自动注入 stub）。"""
+"""和麦麦一起学英语插件单元测试（仅依赖标准库 unittest；未安装 maibot_sdk 时自动注入 stub）。"""
 
 from __future__ import annotations
 
@@ -54,7 +54,16 @@ def _install_sdk_stub_if_missing() -> None:
 
     class MaiBotPlugin:
         def __init__(self):
-            self.ctx = None
+            self._ctx = None
+
+        @property
+        def ctx(self):
+            if self._ctx is None:
+                raise RuntimeError("插件上下文尚未初始化")
+            return self._ctx
+
+        def _set_context(self, ctx):
+            self._ctx = ctx
 
         def normalize_plugin_config(self, config_data):
             return dict(config_data or {}), False
@@ -131,7 +140,7 @@ def _make_plugin(tmp_dir: Path, **settings):
     }
     defaults.update(settings)
     plugin._plugin_config_instance = types.SimpleNamespace(plugin=types.SimpleNamespace(**defaults))
-    plugin.ctx = types.SimpleNamespace(
+    ctx = types.SimpleNamespace(
         plugin_id="frbkas.english-practice",
         paths=types.SimpleNamespace(data_dir=tmp_dir),
         send=types.SimpleNamespace(
@@ -144,6 +153,10 @@ def _make_plugin(tmp_dir: Path, **settings):
         ),
         call_capability=AsyncMock(return_value=[]),
     )
+    if hasattr(plugin, "_set_context"):
+        plugin._set_context(ctx)
+    else:
+        plugin.ctx = ctx
     return plugin
 
 
@@ -187,7 +200,9 @@ class VoiceBackendTests(unittest.TestCase):
             "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
             "name": "tts_advanced",
         })
+        self.assertEqual(spec_adv.kind, "send")
         self.assertEqual(spec_adv.wrap_key, "request")
+        self.assertTrue(spec_adv.supports_with_text)
 
         args = vb.build_api_args(
             spec_adv,
@@ -199,7 +214,31 @@ class VoiceBackendTests(unittest.TestCase):
             speed=0.9,
         )
         self.assertEqual(args["request"]["text"], "Hello")
+        self.assertEqual(args["request"]["output"], "send")
+        self.assertEqual(args["request"]["stream_id"], "s1")
+        self.assertFalse(args["request"]["keep_text"])
         self.assertEqual(args["request"]["parameters"]["speed"], 0.9)
+
+        spec_adv_synth = vb.build_voice_api_spec(
+            {
+                "full_name": "WhiteCloudOL.maimai-tts-plugin.tts_advanced",
+                "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
+                "name": "tts_advanced",
+            },
+            kind="synth",
+        )
+        self.assertEqual(spec_adv_synth.kind, "synth")
+        self.assertEqual(spec_adv_synth.fixed_args["delivery_format"], "silk")
+
+        spec_simple = vb.build_voice_api_spec({
+            "full_name": "WhiteCloudOL.maimai-tts-plugin.tts_simple",
+            "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
+            "name": "tts_simple",
+        })
+        self.assertEqual(spec_simple.kind, "send")
+        self.assertEqual(spec_simple.fixed_args["output"], "send")
+        self.assertIn("WhiteCloudOL.maimai-tts-plugin.voice_reply", vb.all_known_voice_reply_extensions())
+        self.assertIn("WhiteCloudOL.maimai-tts-plugin.probability_tts", vb.all_known_voice_reply_extensions())
 
     def test_extract_audio_base64_and_normalize(self) -> None:
         vb = PKG.voice_backend
@@ -281,6 +320,9 @@ class ReportTests(unittest.TestCase):
         collected = PKG.report.collect_english_messages(raw, now_ts - 60, now_ts + 10)
         self.assertEqual(collected["message_count"], 1)
         self.assertEqual(collected["word_count"], 6)
+
+        multi = PKG.report.collect_english_messages(raw, now_ts - 3 * 86400, now_ts + 10)
+        self.assertRegex(multi["lines"][0], r"^\[\d{2}-\d{2} \d{2}:\d{2}\]")
 
     def test_normalize_report_entry(self) -> None:
         entry = PKG.report.normalize_report_entry(
@@ -569,13 +611,297 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     args = kwargs.get("args") or {}
                     if args.get("source") == "preset":
                         return {"ok": True, "voices": [{"id": "en_preset_1", "name": "English Clear", "language": "en"}]}
+                    if args.get("source") == "account":
+                        self.assertIs(args.get("refresh"), False)
+                        return {"ok": True, "voices": [{"id": "acct_1", "name": "Cloned Voice"}]}
                     return {"ok": True, "voices": []}
                 return []
 
             p.ctx.call_capability = fake_cap
             ok = await p._refresh_voice_choices_once()
             self.assertTrue(ok)
-            self.assertEqual([item["voice_id"] for item in p._voice_choices], ["en_preset_1"])
+            self.assertEqual([item["voice_id"] for item in p._voice_choices], ["en_preset_1", "acct_1"])
+            await p.on_unload()
+
+    async def test_speed_fallback_and_nested_send_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(
+                Path(tmp),
+                voice_backend="plugin",
+                voice_api="WhiteCloudOL.maimai-tts-plugin.tts_advanced",
+                speed=0.85,
+                skip_replyer=True,
+            )
+            p._set_active("s1", True)
+            p._api_catalog = [{
+                "full_name": "WhiteCloudOL.maimai-tts-plugin.tts_advanced",
+                "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
+                "name": "tts_advanced",
+                "description": "高级语音合成",
+            }]
+            calls = []
+
+            async def fake_cap(name, **kwargs):
+                if name == "api.call":
+                    calls.append(kwargs["args"])
+                    if len(calls) == 1:
+                        return {"ok": False, "error": {"code": "INVALID_PARAMETER", "message": "speed not supported"}}
+                    return {"ok": True, "data": {"send": {"sent": True}}}
+                return []
+
+            p.ctx.call_capability = fake_cap
+            out = await p.handle_english_say(text="Hello!", instruct="warm", stream_id="s1")
+            self.assertTrue(out["success"])
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0]["request"]["parameters"]["speed"], 0.85)
+            self.assertNotIn("parameters", calls[1]["request"])
+
+            p.ctx.call_capability = AsyncMock(return_value={"ok": True, "data": {"send": {"sent": False}}})
+            out_fail = await p.handle_english_say(text="Hello again!", instruct="", stream_id="s1")
+            self.assertEqual(out_fail["outcome"], "text_fallback")
+            await p.on_unload()
+
+    async def test_reply_extension_stripping_across_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_items = [{
+                "item_type": "FunctionCallItem",
+                "tool_call": {
+                    "call_id": "c1",
+                    "func_name": "reply",
+                    "args": {
+                        "attach_voice": "with_text",
+                        "plugin_options": {
+                            "WhiteCloudOL.maimai-tts-plugin.voice_reply": {},
+                            "WhiteCloudOL.maimai-tts-plugin.probability_tts": {},
+                            "other.plugin.keep": {"x": 1},
+                        },
+                    },
+                },
+            }]
+            for mode in ("plugin", "builtin", "off"):
+                p = _make_plugin(Path(tmp), voice_backend=mode, skip_replyer=False)
+                p._set_active("s1", True)
+                if mode == "plugin":
+                    p._api_catalog = [{
+                        "full_name": "WhiteCloudOL.maimai-tts-plugin.tts_simple",
+                        "plugin_id": "WhiteCloudOL.maimai-tts-plugin",
+                        "name": "tts_simple",
+                        "description": "语音合成",
+                    }]
+                elif mode == "builtin":
+                    p._builtin_tts_hint = True
+                res = p._planner_after_response({"session_id": "s1", "output_items": raw_items})
+                patched_args = res["modified_kwargs"]["output_items"][0]["tool_call"]["args"]
+                self.assertNotIn("WhiteCloudOL.maimai-tts-plugin.voice_reply", patched_args["plugin_options"])
+                self.assertNotIn("WhiteCloudOL.maimai-tts-plugin.probability_tts", patched_args["plugin_options"])
+                self.assertIn("other.plugin.keep", patched_args["plugin_options"])
+                if mode == "builtin":
+                    self.assertEqual(patched_args["attach_voice"], "with_text")
+                else:
+                    self.assertNotIn("attach_voice", patched_args)
+                await p.on_unload()
+
+            p_auto = _make_plugin(Path(tmp), voice_backend="auto", skip_replyer=False)
+            p_auto._set_active("s1", True)
+            p_auto._api_catalog = []
+            p_auto._builtin_tts_hint = None
+            res_auto = p_auto._planner_after_response({"session_id": "s1", "output_items": raw_items})
+            self.assertEqual(res_auto, {})
+            await p_auto.on_unload()
+
+    async def test_reply_voice_timeout_does_not_send(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), voice_backend="plugin", skip_replyer=False)
+            p._set_active("s1", True)
+            p._deliver_reply_voice = AsyncMock()
+            job = {
+                "stream_id": "s1",
+                "speech_text": "hello",
+                "instruct": "",
+                "event": asyncio.Event(),
+                "failed": False,
+                "confirmed": False,
+            }
+            p._pending_reply_voice["s1"] = job
+            orig_wait_for = asyncio.wait_for
+
+            async def fast_timeout(aw, timeout=None):
+                aw.close()
+                raise asyncio.TimeoutError()
+
+            asyncio.wait_for = fast_timeout
+            try:
+                await p._run_reply_voice_job(job)
+            finally:
+                asyncio.wait_for = orig_wait_for
+            self.assertEqual(p._deliver_reply_voice.await_count, 0)
+            self.assertNotIn("s1", p._pending_reply_voice)
+            await p.on_unload()
+
+    async def test_default_mode_proactive_turn_and_quote_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), skip_replyer=False)
+            p._set_active("s1", True)
+            tools = [{"function": {"name": "reply", "description": "reply", "parameters": {"properties": {}}}}]
+            proactive_hist = [
+                {"item_type": "SystemMessageItem", "parts": [{"type": "text", "text": "sys"}]},
+                {"item_type": "UserMessageItem", "parts": [{"type": "text", "text": "<plugin_proactive_task>hi</plugin_proactive_task>"}]},
+            ]
+            res = p._planner_before_request({"session_id": "s1", "items": proactive_hist, "tool_definitions": tools})
+            self.assertIn("s1", p._proactive_streams)
+            self.assertEqual(p._practice_days.get("s1", []), [])
+            sys_text = "\n".join(part["text"] for part in res["modified_kwargs"]["items"][0]["parts"])
+            self.assertIn("主动任务", sys_text)
+            self.assertNotIn("当前会话英语难度", sys_text)
+
+            p._replyer_before_request({"session_id": "s1", "reply_tool_args": {"difficulty": 7.0}, "attempt": 1})
+            self.assertEqual(p._get_level_entry("s1")["turns"], 0)
+
+            split_res = await p.handle_reply_after_split(
+                session_id="s1",
+                segments=[{"text": "First line\nSecond line", "quote_previous": True}],
+            )
+            segs = split_res["modified_kwargs"]["segments"]
+            self.assertEqual(len(segs), 1)
+            self.assertTrue(segs[0]["quote_previous"])
+            self.assertFalse(segs[0]["is_correction"])
+            await p.on_unload()
+
+    async def test_cold_start_before_post_process_and_report_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), voice_backend="auto", skip_replyer=False)
+            p._set_active("s1", True)
+            api_list = [{
+                "full_name": "multilang.tts.speak",
+                "plugin_id": "multilang.tts",
+                "name": "speak",
+                "description": "语音合成发送",
+                "metadata": {"speech_kind": "send", "supports": ["text", "voice", "language", "instruct"]},
+            }]
+            p.ctx.call_capability = AsyncMock(side_effect=lambda name, **kw: api_list if name == "api.list" else {"success": True})
+            await p.handle_reply_before_post_process(
+                session_id="s1",
+                response="Hello there!",
+                reply_tool_args={"expression_intent": {"tone": "开心"}},
+            )
+            self.assertIn("s1", p._pending_reply_voice)
+            self.assertEqual(p._pending_reply_voice["s1"]["instruct"], "")
+
+            now_ts = time.time()
+            p.ctx.message.get_by_time_in_chat = AsyncMock(return_value=[
+                {"processed_plain_text": "I like reading science books every evening before bed.", "timestamp": now_ts - 60, "user_id": "u1"},
+                {"processed_plain_text": "Yesterday I walked in the park with my dog for an hour.", "timestamp": now_ts - 40, "user_id": "u1"},
+                {"processed_plain_text": "Tomorrow I plan to cook pasta and watch a good movie.", "timestamp": now_ts - 20, "user_id": "u1"},
+            ])
+            await p._generate_report_impl("manual", target_stream_id="s1")
+            hist_len_1 = len(p._level_history.get("s1", []))
+            score_1 = p._get_level_entry("s1")["score"]
+            await p._generate_report_impl("manual", target_stream_id="s1")
+            self.assertEqual(len(p._level_history.get("s1", [])), hist_len_1)
+            self.assertEqual(p._get_level_entry("s1")["score"], score_1)
+            await p.on_unload()
+
+    async def test_generic_voice_api_version_minimal_args_and_fallback(self) -> None:
+        vb = PKG.voice_backend
+        entries = [
+            {"full_name": "other.tts.api_is_voice_active", "plugin_id": "other.tts", "name": "api_is_voice_active", "description": "voice active status"},
+            {"full_name": "other.tts.voice_clone_tts", "plugin_id": "other.tts", "name": "voice_clone_tts", "version": "2", "description": "合成并发送语音"},
+        ]
+        found = vb.discover_voice_apis(entries, own_plugin_id="frbkas.english-practice")
+        self.assertEqual([item["full_name"] for item in found], ["other.tts.voice_clone_tts"])
+        self.assertEqual(found[0]["version"], "2")
+
+        spec_v2 = vb.build_voice_api_spec(found[0])
+        self.assertEqual(spec_v2.version, "2")
+        self.assertFalse(spec_v2.supports_scope)
+        self.assertFalse(spec_v2.supports_instruct)
+        default_args = vb.build_api_args(
+            spec_v2,
+            stream_id="s1",
+            text="Hello",
+            with_text=True,
+            instruct="warm",
+            voice="",
+            speed=1.0,
+            scope="group",
+        )
+        self.assertEqual(default_args, {"text": "Hello", "stream_id": "s1"})
+
+        spec_b64 = vb.build_voice_api_spec({
+            "full_name": "fish.tts.fish_tts",
+            "plugin_id": "fish.tts",
+            "name": "fish_tts",
+            "description": "返回 Base64 音频数据",
+        })
+        self.assertEqual(spec_b64.kind, "synth")
+        self.assertEqual(
+            vb.build_api_args(
+                spec_b64,
+                stream_id="s1",
+                text="Hi",
+                with_text=False,
+                instruct="happy",
+                voice="",
+                speed=1.0,
+            ),
+            {"text": "Hi"},
+        )
+
+        spec_mapped = vb.build_voice_api_spec(
+            found[0],
+            param_map=vb.parse_param_map("instruct=style_instruction, voice=voice_name"),
+        )
+        self.assertTrue(spec_mapped.supports_instruct)
+        self.assertTrue(spec_mapped.supports_voice)
+        self.assertEqual(
+            vb.build_api_args(
+                spec_mapped,
+                stream_id="s1",
+                text="Hello",
+                with_text=True,
+                instruct="cheerful",
+                voice="v_en",
+                speed=1.0,
+            ),
+            {"text": "Hello", "stream_id": "s1", "style_instruction": "cheerful", "voice_name": "v_en"},
+        )
+
+        spec_known = vb.build_voice_api_spec({
+            "full_name": "dafeiyu.tts.speak",
+            "plugin_id": "dafeiyu.tts",
+            "name": "speak",
+            "description": "语音合成发送",
+        })
+        self.assertTrue(spec_known.supports_scope)
+        self.assertTrue(spec_known.supports_instruct)
+        self.assertTrue(spec_known.supports_speed)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(
+                Path(tmp),
+                voice_backend="plugin",
+                voice="bad_v",
+                skip_replyer=True,
+            )
+            p._set_active("s1", True)
+            p._api_catalog = entries
+            calls = []
+
+            async def fake_cap(name, **kwargs):
+                if name == "api.call":
+                    calls.append((kwargs["version"], dict(kwargs["args"])))
+                    if len(calls) == 1:
+                        raise RuntimeError("TypeError: got an unexpected keyword argument 'voice'")
+                    return {"success": True}
+                return []
+
+            p.ctx.call_capability = fake_cap
+            out = await p.handle_english_say(text="Hi there!", instruct="warm", stream_id="s1")
+            self.assertTrue(out["success"])
+            self.assertTrue(out["sent_voice"])
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0], ("2", {"text": "Hi there!", "stream_id": "s1", "voice": "bad_v"}))
+            self.assertEqual(calls[1], ("2", {"text": "Hi there!", "stream_id": "s1"}))
             await p.on_unload()
 
 
@@ -601,6 +927,7 @@ class ManifestTests(unittest.TestCase):
         manifest = json.loads((PLUGIN_DIR / "_manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["manifest_version"], 2)
         self.assertEqual(manifest["id"], "frbkas.english-practice")
+        self.assertEqual(manifest["name"], "和麦麦一起学英语")
         self.assertEqual(manifest["plugin_type"], "chat")
         self.assertEqual(manifest["author"]["name"], "frbkas")
         self.assertTrue(manifest["urls"]["repository"].startswith("https://github.com/frbkas/"))
@@ -612,6 +939,7 @@ class ManifestTests(unittest.TestCase):
 
         webui = json.loads((PLUGIN_DIR / "webui.json").read_text(encoding="utf-8"))
         self.assertEqual(webui["schema_version"], 2)
+        self.assertEqual(webui["pages"][0]["title"], "和麦麦一起学英语 · 英语水平")
         self.assertIn("custom_pages", webui.get("required_capabilities", []))
 
 

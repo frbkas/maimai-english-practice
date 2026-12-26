@@ -1,4 +1,4 @@
-"""学英语插件配置。"""
+"""和麦麦一起学英语插件配置。"""
 
 import re
 from typing import Any, Literal, Mapping

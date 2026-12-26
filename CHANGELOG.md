@@ -12,7 +12,14 @@
 - 适配 `WhiteCloudOL.maimai-tts-plugin` 的 `tts_voices` 预设音色拉取（合并 `saved` 与 `preset`），避免未收藏音色时音色下拉为空。
 - 修复首次聊天前误报未检测到 MaiBot 内置语音合成的问题。
 - 重写并润色 `README.md`，突出核心特点与零门槛上手说明。
+- 插件名称更新为「和麦麦一起学英语」，同步更新 WebUI 标题、文档与提示文案。
+- 修复 `WhiteCloudOL.maimai-tts-plugin` 默认走 `output="audio"` 丢失 QQ SILK 转码的问题（默认改走 `output="send"`；显式 `synth` 时 `tts_advanced` 带 `delivery_format="silk"`），补充 `tts_advanced` 语速参数自动回退原速、`tts_voices` 合并账号音色与嵌套 `send` 回执校验。
+- 登记 `WhiteCloudOL.maimai-tts-plugin` 的 `voice_reply` 与 `probability_tts` 回复扩展并在 `plugin` / `builtin` / 显式 `off` 模式下剥离冲突参数；修复补发语音等待超时后仍盲发的问题，避免双语音。
+- 修复默认标准回复链路下主动任务识别失效导致的误打卡、误纠错与难度推进问题；补充冷启动 API 探测、`supports_language` 语气清空与首段引用标记 `quote_previous` 保留。
+- 修复跨多日报告时间戳缺少日期、重复点击生成分析反复拉偏难度，以及 WebUI 暗色模式下原生下拉弹窗配色、空白报告卡与 `runAction` 轮询竞态。
+- 修复测试套件在真实 `maibot_sdk` 环境下注入 `ctx` 失败的问题，并补齐回归测试。
 - 从文档与面向用户的提示中移除本地私有插件引用。
+- 通用语音 API 调用层改为动态读取接口版本号、对未知插件默认只传最小必需参数（不再盲传 `scope` / `instruct`），并修复 `base64` 大小写识别与 `is_*` 状态接口过滤；遇到 `TypeError` 或参数不兼容时自动依次回退原速与最小参数重试。
 
 ## v1.6.5
 
