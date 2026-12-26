@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "id": "frbkas.english-practice",
   "name": "和麦麦一起学英语",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "description": "让麦麦变成你的英语搭子：免指令开练、1–10 自适应难度、先纠错再续聊，支持语音与成长面板。",
   "author": {
     "name": "frbkas",

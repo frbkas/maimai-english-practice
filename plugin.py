@@ -44,6 +44,7 @@ from .prompts import (
     tool_name as _tool_name,
 )
 from .report import (
+    CJK_RE,
     REPORT_AUTO_COOLDOWN_SEC,
     REPORT_FILE_NAME,
     REPORT_MAX_MESSAGES,
@@ -103,6 +104,7 @@ from .voice_backend import (
     lookup_api_version,
     normalize_result_payload,
     parse_param_map,
+    strip_audio_tags,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -1471,7 +1473,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             },
             "instruct": {
                 "type": "string",
-                "description": "每次发语音都根据 text 的情绪填写简短语气描述；只有纯客观播报才留空。",
+                "description": "每次发语音都根据 text 的情绪用简短英文描述轻度语气或节奏（如 warm and relaxed），不要描述年龄、口音或音色；纯客观播报留空。",
                 "required": True,
                 "maxLength": 500,
             },
@@ -1517,9 +1519,16 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if bool(self._plugin_setting("correct_first", True)) and isinstance(correction, str):
             correction_text = correction.strip()[:500]
 
+        spec = self._resolve_plugin_spec()
+        strip_tags = spec.audio_tags_strip if spec is not None else ()
+        display_correction = (
+            strip_audio_tags(correction_text, strip_tags) or correction_text
+            if (correction_text and strip_tags)
+            else correction_text
+        )
         sent_correction = False
         if correction_text:
-            sent_correction, correction_error = await self._send_text(correction_text, stream_id)
+            sent_correction, correction_error = await self._send_text(display_correction, stream_id)
             if not sent_correction:
                 LOGGER.warning("english_say 发送纠错句失败：%s", correction_error)
                 return {
@@ -1532,9 +1541,11 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if not self._api_catalog and self._voice_backend_mode() in ("auto", "plugin"):
             await self._refresh_voice_choices_once()
         spec = self._resolve_plugin_spec()
+        strip_tags = spec.audio_tags_strip if spec is not None else ()
+        display_body = (strip_audio_tags(body, strip_tags) or body) if strip_tags else body
         backend = self._effective_voice_backend(spec=spec) if self._voice_backend_mode() != "off" else "off"
         if backend != "plugin" or spec is None:
-            sent, error = await self._send_text(body, stream_id)
+            sent, error = await self._send_text(display_body, stream_id)
             if sent:
                 level = self._apply_requested_difficulty(stream_id, difficulty)
                 LOGGER.info("english_say 已发送文字: %s", stream_id)
@@ -1567,7 +1578,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
         can_suppress_api_text = spec.kind == "synth" or (spec.supports_with_text and bool(spec.param_map.get("with_text", "with_text")))
         send_text_ourselves = voice_with_text and (spec.kind == "synth" or (bool(correction_text) and can_suppress_api_text))
         if send_text_ourselves:
-            reply_text_sent, reply_text_error = await self._send_text(body, stream_id)
+            reply_text_sent, reply_text_error = await self._send_text(display_body, stream_id)
             if not reply_text_sent:
                 LOGGER.warning("english_say 正文文字发送失败，继续尝试语音：%s", reply_text_error)
 
@@ -1638,10 +1649,11 @@ class EnglishPracticePlugin(MaiBotPlugin):
         elif isinstance(api_result, dict) and spec.kind == "synth":
             audio_base64, audio_error = await self._resolve_synth_audio(spec, api_result)
             if audio_base64:
+                display_speech = (strip_audio_tags(speech_text, strip_tags) or speech_text) if strip_tags else speech_text
                 sent_voice, voice_error = await self._send_voice_audio(
                     audio_base64,
                     stream_id,
-                    display_text=speech_text,
+                    display_text=display_speech,
                     already_sent_text=reply_text_sent,
                 )
                 if sent_voice:
@@ -1674,7 +1686,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 "difficulty": level["score"],
                 "stop_after_execution": True,
             }
-        sent, text_error = await self._send_text(body, stream_id)
+        sent, text_error = await self._send_text(display_body, stream_id)
         if sent:
             level = self._apply_requested_difficulty(stream_id, difficulty)
             LOGGER.info("english_say 已回退发送文字: %s", stream_id)
@@ -1730,13 +1742,22 @@ class EnglishPracticePlugin(MaiBotPlugin):
             token in lowered
             for token in (
                 "invalid_parameter",
+                "invalid parameter",
                 "unexpected keyword",
                 "got an unexpected",
                 "unknown parameter",
                 "unknown argument",
+                "unrecognized argument",
                 "typeerror",
-                "speed",
-                "参数",
+                "unsupported parameter",
+                "speed not supported",
+                "does not support speed",
+                "invalid speed",
+                "参数错误",
+                "无效参数",
+                "不支持的参数",
+                "不支持语速",
+                "不支持 speed",
             )
         )
 
@@ -1746,7 +1767,9 @@ class EnglishPracticePlugin(MaiBotPlugin):
             text = str(exc) or type(exc).__name__
             return text if cls._is_voice_param_error(text) else ""
         if isinstance(result, Mapping):
-            ok, _, err_text = normalize_result_payload(result)
+            ok, payload, err_text = normalize_result_payload(result)
+            if payload.get("sent_voice") is True or payload.get("sent_text") is True:
+                return ""
             if ok is False:
                 raw_err = result.get("error")
                 err_code = str(raw_err.get("code") or "") if isinstance(raw_err, Mapping) else ""
@@ -1754,6 +1777,16 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 if cls._is_voice_param_error(err_blob):
                     return err_text or err_code or "参数不兼容"
         return ""
+
+    @staticmethod
+    def _sanitize_english_instruct(spec: VoiceApiSpec | None, instruct: str) -> str:
+        """英语模式下对支持 language 的插件保留纯英文语气，仅清空含中文的语气描述以防串味。"""
+        cleaned = str(instruct or "").strip()[:500]
+        if not cleaned:
+            return ""
+        if spec is not None and spec.supports_language and CJK_RE.search(cleaned):
+            return ""
+        return cleaned
 
     async def _call_voice_api_with_speed_fallback(
         self,
@@ -1768,7 +1801,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
         group_id: str,
     ) -> Any:
         """调用语音插件 API；遇到参数不兼容时依次回退原速、再精简为最小必需参数重试。"""
-        effective_instruct = "" if spec.supports_language else instruct
+        effective_instruct = self._sanitize_english_instruct(spec, instruct)
         scope = "group" if group_id else "c2c"
         version = spec.version or "1"
 
@@ -1857,6 +1890,11 @@ class EnglishPracticePlugin(MaiBotPlugin):
         if backend is None:
             backend = self._effective_voice_backend()
         difficulty_block = "" if proactive else self._difficulty_prompt_block(stream_id)
+        audio_tags = ()
+        if backend == "plugin":
+            spec = self._resolve_plugin_spec()
+            if spec is not None:
+                audio_tags = spec.audio_tags
         return build_english_mode_prompt(
             difficulty_block=difficulty_block,
             skip_mode=skip_mode,
@@ -1865,6 +1903,7 @@ class EnglishPracticePlugin(MaiBotPlugin):
             voice_with_text=bool(self._plugin_setting("voice_with_text", True)),
             correct_first=bool(self._plugin_setting("correct_first", True)),
             explicit_voice_off=(self._voice_backend_mode() == "off"),
+            audio_tags=audio_tags,
         )
 
     def _reply_voice_hint(self, backend: str | None = None) -> str:
@@ -2265,10 +2304,11 @@ class EnglishPracticePlugin(MaiBotPlugin):
                 await self._refresh_voice_choices_once()
             if response and self._effective_voice_backend() == "plugin":
                 spec = self._resolve_plugin_spec()
-                # 声明了 language 能力的语音插件（如部分多语种语音插件）按官网式语言切换发音；
-                # 不把 Planner 的中文语气说明自动塞进 instructions，避免改变音色/带出中文腔。
-                # 其他 TTS 继续保持原来的语气传递行为。
-                instruct = "" if spec is not None and spec.supports_language else self._extract_reply_instruct(kwargs.get("reply_tool_args"))
+                # 声明了 language 能力的语音插件（如多语种 TTS）要求语气指令与目标语言一致：
+                # 纯英文语气正常透传，仅清空含中文的语气描述，避免带出中文腔或改变音色。
+                instruct = self._sanitize_english_instruct(
+                    spec, self._extract_reply_instruct(kwargs.get("reply_tool_args"))
+                )
                 self._schedule_reply_voice(stream_id, response, instruct=instruct)
             # 关闭中文断句器和中文错别字插件，避免英文句子被按中文标点/节奏切碎；
             # 保持 skip_post_process=False，把分段控制交给下方的 after_split。
@@ -2324,6 +2364,14 @@ class EnglishPracticePlugin(MaiBotPlugin):
             if job is not None:
                 job["expected_segments"] = len(new_segments)
                 job["speech_text"] = "\n".join(seg["text"] for seg in new_segments)
+            spec = self._resolve_plugin_spec()
+            if spec is not None and spec.audio_tags_strip:
+                cleaned_segments: list[dict[str, Any]] = []
+                for seg in new_segments:
+                    raw_text = str(seg.get("text") or "")
+                    stripped = strip_audio_tags(raw_text, spec.audio_tags_strip)
+                    cleaned_segments.append({**seg, "text": stripped or raw_text})
+                new_segments = cleaned_segments
             return {"modified_kwargs": {**kwargs, "segments": new_segments}}
         except Exception:
             LOGGER.exception("学英语 after_split Hook 处理异常，已放弃改写")

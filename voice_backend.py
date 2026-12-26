@@ -249,6 +249,8 @@ class VoiceApiSpec:
     supports_language: bool = False
     supports_with_text: bool = False
     supports_scope: bool = False
+    audio_tags: tuple[str, ...] = ()
+    audio_tags_strip: tuple[str, ...] = ()
     param_map: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PARAM_MAP))
     wrap_key: str = ""
     fixed_args: dict[str, Any] = field(default_factory=dict)
@@ -290,10 +292,55 @@ def _resolve_supports(meta: Mapping[str, Any], plugin_id: str) -> set[str]:
     if isinstance(declared, (list, tuple, set)):
         values = {_text(item).lower() for item in declared if _text(item)}
         if values:
+            if plugin_id in _KNOWN_SPEED_PLUGINS:
+                values.add("scope")
             return values
     if plugin_id in _KNOWN_SPEED_PLUGINS:
         return {"text", "voice", "instruct", "with_text", "speed", "scope"}
     return {"text", "voice"}
+
+
+def _resolve_audio_tags(meta: Mapping[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    def _clean(raw: Any) -> tuple[str, ...]:
+        if not isinstance(raw, (list, tuple, set)):
+            return ()
+        seen: list[str] = []
+        for item in raw:
+            tag = _text(item)
+            if tag and tag not in seen:
+                seen.append(tag)
+        return tuple(seen)
+
+    prompt_tags = _clean(meta.get("audio_tags"))
+    strip_only = _clean(meta.get("audio_tags_strip"))
+    strip_tags: list[str] = list(prompt_tags)
+    for tag in strip_only:
+        if tag not in strip_tags:
+            strip_tags.append(tag)
+    return prompt_tags, tuple(strip_tags)
+
+
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"[ \t]+([,.!?;:])")
+
+
+def strip_audio_tags(text: str, tags: tuple[str, ...] | list[str]) -> str:
+    """从展示文本中精准剥离声明过的声音事件标签，保留换行与正常标点。"""
+    if not text or not tags:
+        return text
+    unique = sorted({_text(tag) for tag in tags if _text(tag)}, key=len, reverse=True)
+    if not unique:
+        return text
+    pattern = re.compile("|".join(re.escape(tag) for tag in unique))
+    if not pattern.search(text):
+        return text
+    cleaned_lines: list[str] = []
+    for line in text.splitlines():
+        updated = pattern.sub("", line)
+        updated = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", _MULTI_SPACE_RE.sub(" ", updated)).strip()
+        if updated:
+            cleaned_lines.append(updated)
+    return "\n".join(cleaned_lines)
 
 
 def build_voice_api_spec(
@@ -306,6 +353,7 @@ def build_voice_api_spec(
     name = _entry_name(entry)
     desc = _text(entry.get("description"))
     meta = _metadata(entry)
+    audio_tags, audio_tags_strip = _resolve_audio_tags(meta)
     override = dict(param_map or {})
     profile = _profile_for(plugin_id, full_name)
 
@@ -326,6 +374,8 @@ def build_voice_api_spec(
                     supports_instruct=True,
                     supports_voice=True,
                     supports_with_text=False,
+                    audio_tags=audio_tags,
+                    audio_tags_strip=audio_tags_strip,
                     param_map=merged,
                     wrap_key="request",
                     fixed_args={"output": "audio", "delivery_format": "silk"},
@@ -340,6 +390,8 @@ def build_voice_api_spec(
                 supports_instruct=True,
                 supports_voice=True,
                 supports_with_text=False,
+                audio_tags=audio_tags,
+                audio_tags_strip=audio_tags_strip,
                 param_map=merged,
                 fixed_args={"output": "audio"},
             )
@@ -362,6 +414,8 @@ def build_voice_api_spec(
                 supports_instruct=True,
                 supports_voice=True,
                 supports_with_text=True,
+                audio_tags=audio_tags,
+                audio_tags_strip=audio_tags_strip,
                 param_map=merged,
                 wrap_key="request",
                 fixed_args={"output": "send"},
@@ -383,6 +437,8 @@ def build_voice_api_spec(
             supports_instruct=True,
             supports_voice=True,
             supports_with_text=True,
+            audio_tags=audio_tags,
+            audio_tags_strip=audio_tags_strip,
             param_map=merged,
             fixed_args={"output": "send"},
         )
@@ -403,6 +459,8 @@ def build_voice_api_spec(
         supports_language="language" in supports,
         supports_with_text="with_text" in supports,
         supports_scope="scope" in supports,
+        audio_tags=audio_tags,
+        audio_tags_strip=audio_tags_strip,
         param_map=merged,
     )
 

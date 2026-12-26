@@ -375,8 +375,28 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(removed, {"english_say": 1})
         self.assertEqual(len(pruned), 1)
 
-        patched_reply = pr.patch_reply_tool({"function": {"name": "reply", "description": "", "parameters": {"properties": {}}}}, "hint")
+        patched_reply = pr.patch_reply_tool(
+            {
+                "function": {
+                    "name": "reply",
+                    "description": "",
+                    "parameters": {
+                        "properties": {
+                            "expression_intent": {
+                                "type": "object",
+                                "properties": {"tone": {"type": "string", "description": "语气"}},
+                            }
+                        }
+                    },
+                }
+            },
+            "hint",
+        )
         self.assertIn("difficulty", patched_reply["function"]["parameters"]["properties"])
+        self.assertIn(
+            "简短英文",
+            patched_reply["function"]["parameters"]["properties"]["expression_intent"]["properties"]["tone"]["description"],
+        )
         patched_say = pr.patch_say_tool({"function": {"name": "english_say", "description": "", "parameters": {"properties": {"correction": {}}, "required": ["correction"]}}}, False)
         self.assertNotIn("correction", patched_say["function"]["parameters"]["properties"])
 
@@ -460,11 +480,19 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             args = [c[1]["args"] for c in captured if c[0] == "api.call"][0]
             self.assertNotIn("instruct", args)
 
-            p.ctx.call_capability = AsyncMock(return_value={"ok": True, "data": {"sent_voice": True}})
+            captured2 = []
+
+            async def fake_cap_en(name, **kwargs):
+                captured2.append((name, kwargs))
+                return {"ok": True, "data": {"sent_voice": True}}
+
+            p.ctx.call_capability = fake_cap_en
             out2 = await p.handle_english_say(text="How are you?", instruct="happy", stream_id="s1")
             self.assertTrue(out2["success"])
             self.assertTrue(out2["sent_voice"])
             self.assertEqual(p.ctx.send.text.await_count, 0)
+            args2 = [c[1]["args"] for c in captured2 if c[0] == "api.call"][0]
+            self.assertEqual(args2.get("instruct"), "happy")
 
             p.ctx.call_capability = AsyncMock(return_value={"ok": True, "data": {"data_base64": "not-base64!!!@@@", "eof": True}})
             audio, err = await p._call_audio_fetch_api("fake.get_audio", "a1")
@@ -787,6 +815,13 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("s1", p._pending_reply_voice)
             self.assertEqual(p._pending_reply_voice["s1"]["instruct"], "")
 
+            await p.handle_reply_before_post_process(
+                session_id="s1",
+                response="Hello there again!",
+                reply_tool_args={"expression_intent": {"tone": "warm and playful"}},
+            )
+            self.assertEqual(p._pending_reply_voice["s1"]["instruct"], "warm and playful")
+
             now_ts = time.time()
             p.ctx.message.get_by_time_in_chat = AsyncMock(return_value=[
                 {"processed_plain_text": "I like reading science books every evening before bed.", "timestamp": now_ts - 60, "user_id": "u1"},
@@ -871,6 +906,7 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "plugin_id": "dafeiyu.tts",
             "name": "speak",
             "description": "语音合成发送",
+            "metadata": {"speech_kind": "send", "supports": ["text", "voice", "instruct", "with_text", "speed", "language"]},
         })
         self.assertTrue(spec_known.supports_scope)
         self.assertTrue(spec_known.supports_instruct)
@@ -902,6 +938,88 @@ class PluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 2)
             self.assertEqual(calls[0], ("2", {"text": "Hi there!", "stream_id": "s1", "voice": "bad_v"}))
             self.assertEqual(calls[1], ("2", {"text": "Hi there!", "stream_id": "s1"}))
+            await p.on_unload()
+
+    async def test_param_error_narrowing_and_audio_tags_stripping(self) -> None:
+        ep_cls = PKG.plugin.EnglishPracticePlugin
+        self.assertFalse(ep_cls._is_voice_param_error("network speed limit exceeded"))
+        self.assertFalse(ep_cls._is_voice_param_error("网关参数超时"))
+        self.assertEqual(
+            ep_cls._voice_call_param_error_text(
+                {"ok": False, "sent_voice": True, "error": "INVALID_PARAMETER"},
+                None,
+            ),
+            "",
+        )
+        self.assertTrue(ep_cls._is_voice_param_error("INVALID_PARAMETER"))
+        self.assertTrue(ep_cls._is_voice_param_error("speed not supported"))
+        self.assertTrue(ep_cls._is_voice_param_error("TypeError: got an unexpected keyword argument 'voice'"))
+        self.assertTrue(ep_cls._is_voice_param_error("不支持语速"))
+
+        prompt_no_tags = PKG.prompts.build_english_mode_prompt(
+            difficulty_block="",
+            skip_mode=True,
+            proactive=False,
+            backend="plugin",
+            voice_with_text=True,
+            correct_first=True,
+        )
+        self.assertNotIn("声音事件（可选）", prompt_no_tags)
+        prompt_with_tags = PKG.prompts.build_english_mode_prompt(
+            difficulty_block="",
+            skip_mode=True,
+            proactive=False,
+            backend="plugin",
+            voice_with_text=True,
+            correct_first=True,
+            audio_tags=("(laughs)", "(sighs)"),
+        )
+        self.assertIn("声音事件（可选）", prompt_with_tags)
+        self.assertIn("(laughs), (sighs)", prompt_with_tags)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _make_plugin(Path(tmp), voice_backend="plugin", skip_replyer=True, correct_first=True)
+            p._set_active("s1", True)
+            p._api_catalog = [{
+                "full_name": "demo.tts.speak",
+                "plugin_id": "demo.tts",
+                "name": "speak",
+                "description": "语音合成发送",
+                "metadata": {
+                    "speech_kind": "send",
+                    "supports": ["text", "voice", "instruct", "with_text", "language"],
+                    "audio_tags": ["(laughs)", "(sighs)"],
+                    "audio_tags_strip": ["(giggles)"],
+                },
+            }]
+            captured = []
+
+            async def fake_cap(name, **kwargs):
+                if name == "api.call":
+                    captured.append(dict(kwargs["args"]))
+                    return {"success": True, "sent_voice": True}
+                return []
+
+            p.ctx.call_capability = fake_cap
+            out = await p.handle_english_say(
+                text="That is so funny (laughs)!",
+                correction="It is really funny (giggles).",
+                instruct="warm and relaxed",
+                stream_id="s1",
+            )
+            self.assertTrue(out["success"])
+            sent_texts = [call.args[0] for call in p.ctx.send.text.await_args_list]
+            self.assertEqual(sent_texts, ["It is really funny.", "That is so funny!"])
+            self.assertIn("(laughs)", captured[0]["text"])
+            self.assertEqual(captured[0]["instruct"], "warm and relaxed")
+
+            p._schedule_reply_voice("s1", "placeholder")
+            split_res = await p.handle_reply_after_split(
+                session_id="s1",
+                segments=[{"text": "Good try (laughs)!", "quote_previous": False}],
+            )
+            self.assertEqual(split_res["modified_kwargs"]["segments"][0]["text"], "Good try!")
+            self.assertEqual(p._pending_reply_voice["s1"]["speech_text"], "Good try (laughs)!")
             await p.on_unload()
 
 

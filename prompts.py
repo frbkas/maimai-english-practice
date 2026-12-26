@@ -220,6 +220,15 @@ def patch_reply_tool(definition: dict[str, Any], voice_hint: str) -> dict[str, A
                 option_description = str(option.get("description") or "")
                 if voice_hint and voice_hint not in option_description:
                     option["description"] = f"{option_description} {voice_hint}".strip()
+            expr_intent = properties.get("expression_intent")
+            if isinstance(expr_intent, dict):
+                expr_props = expr_intent.get("properties")
+                if isinstance(expr_props, dict) and isinstance(expr_props.get("tone"), dict):
+                    tone_field = expr_props["tone"]
+                    tone_desc = str(tone_field.get("description") or "")
+                    tone_rule = "英语模式下请用简短英文描述轻度语气或节奏（如 warm and relaxed），不要描述年龄、口音或音色。"
+                    if tone_rule not in tone_desc:
+                        tone_field["description"] = f"{tone_desc} {tone_rule}".strip()
             difficulty_field = properties.get("difficulty")
             if not isinstance(difficulty_field, dict):
                 properties["difficulty"] = {
@@ -516,7 +525,14 @@ def build_english_mode_prompt(
     voice_with_text: bool,
     correct_first: bool,
     explicit_voice_off: bool = False,
+    audio_tags: tuple[str, ...] = (),
 ) -> str:
+    tag_hint_line = (
+        f"- 声音事件（可选）：需要笑声、叹气等自然停顿或反应时，可直接把 {', '.join(audio_tags)} "
+        "写在英文正文对应位置，不要写进语气参数，也不要自造列表之外的标签。"
+        if backend == "plugin" and audio_tags
+        else ""
+    )
     if skip_mode:
         if proactive:
             lines = [
@@ -536,8 +552,11 @@ def build_english_mode_prompt(
                     "调用 reply 时不要填写内置 attach_voice，也不要选择 plugin_options 里的语音扩展。"
                 )
                 lines.append(
-                    "- 语气要求：每次发语音都根据回复内容在 expression_intent.tone 里填写简短描述说明对应的情绪或风格；只有纯客观播报才留空。"
+                    "- 语气要求：每次发语音都根据回复内容在 expression_intent.tone 里用简短英文描述轻度语气或节奏"
+                    "（如 warm and relaxed）；不要描述年龄、口音、音色或强表演动作，只有纯客观播报才留空。"
                 )
+                if tag_hint_line:
+                    lines.append(tag_hint_line)
             else:
                 lines.append("- 语音要求：本轮没有可用的语音发送方式，只发文字回复。")
             return "\n".join(lines)
@@ -571,9 +590,12 @@ def build_english_mode_prompt(
                 "你只需要填好 correction、text 和 instruct，不要自行选择语音扩展或 attach_voice。"
             )
             lines.append(
-                "- 语气要求：每次发语音都根据 text 的内容与情绪，在 instruct 里填写简短自然语言描述，说明对应的情绪、语速或风格；"
-                "描述要随对话变化，不要重复同一句，只有纯客观播报才留空。声音事件写在 text 中，不要写进 instruct。"
+                "- 语气要求：每次发语音都根据 text 的内容与情绪，在 instruct 里用简短英文描述轻度情绪或节奏"
+                "（如 warm and relaxed、gentle, lightly teasing）；"
+                "不要描述年龄、口音、音色或强表演动作，描述要随对话变化，只有纯客观播报才留空。"
             )
+            if tag_hint_line:
+                lines.append(tag_hint_line)
         else:
             lines.append(
                 f"- 语音要求：{SAY_TOOL} 只发送文字，不发语音；有错时纠正句和正文仍分两条发送。"
@@ -609,6 +631,12 @@ def build_english_mode_prompt(
                 "- 语音要求：本轮文字发出后由英语陪练插件自动按当前音色与语速补发语音；"
                 "调用 reply 时不要填写内置 attach_voice，也不要选择 plugin_options 里的语音扩展。"
             )
+            lines.append(
+                "- 语气要求：expression_intent.tone 请用简短英文描述轻度语气或节奏（如 warm and relaxed）；"
+                "不要描述年龄、口音、音色或强表演动作，只有纯客观播报才留空。"
+            )
+            if tag_hint_line:
+                lines.append(tag_hint_line)
         elif explicit_voice_off:
             lines.append("- 语音要求：当前已关闭语音，本轮只发文字回复，不要填写 attach_voice 或语音扩展。")
         else:
@@ -632,6 +660,12 @@ def build_english_mode_prompt(
             "- 语音要求：本轮文字发出后由英语陪练插件自动按当前音色与语速补发语音；"
             "调用 reply 时不要填写内置 attach_voice，也不要选择 plugin_options 里的语音扩展。"
         )
+        lines.append(
+            "- 语气要求：expression_intent.tone 也请用简短英文描述轻度语气或节奏（如 warm and relaxed）；"
+            "不要描述年龄、口音、音色或强表演动作，只有纯客观播报才留空。"
+        )
+        if tag_hint_line:
+            lines.append(tag_hint_line)
     else:
         if explicit_voice_off:
             lines.append("- 语音要求：当前已关闭语音，本轮只发文字回复，不要填写 attach_voice 或语音扩展。")
